@@ -627,6 +627,7 @@ func streamGenerateConv(prompt string, mc ModelConfig, conv *convState,
 func callGeminiConv(messages []map[string]interface{}, mc ModelConfig,
 	tools []map[string]interface{}, toolChoice interface{},
 	onDelta, onReasoning func(string), options ...conversationOptions) (string, []ToolCall, *StreamResult, error) {
+	rawMessages := messages
 	messages = normalizeConversationMessages(messages)
 	var opt conversationOptions
 	if len(options) > 0 {
@@ -758,6 +759,17 @@ func callGeminiConv(messages []map[string]interface{}, mc ModelConfig,
 	if text == "" && len(toolCalls) == 0 {
 		convRetire(conv, "回复没有内容")
 		return "", nil, res, fmt.Errorf("upstream returned no content frame (raw %d bytes)", len(res.Raw))
+	}
+	if !fresh && prefixLen > 0 && res != nil {
+		fullPrompt, _ := messagesToPrompt(rawMessages, tools, toolChoice)
+		fullTokens := countTokens(fullPrompt)
+		deltaTokens := countTokens(prompt)
+		if cached := fullTokens - deltaTokens; cached > 0 {
+			if cached > fullTokens {
+				cached = fullTokens
+			}
+			res.CachedPromptTokens = cached
+		}
 	}
 	// Save the exact logical assistant turn, including tool calls. Only the new
 	// head is published; tool-only replies must remain distinguishable.

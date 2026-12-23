@@ -392,6 +392,10 @@ type StreamResult struct {
 	// MediaErr 记媒体产物取回失败的原因：生成本身 200 了、但走 hNvQHb / 下载那步挂了。
 	// 调用方据此报错，而不是返回一个只有文字没有图的「半成功」。
 	MediaErr error
+	// CachedPromptTokens is the estimated prompt token count served from server-side
+	// multi_turn conversation state (full prompt tokens minus incremental delta tokens).
+	// Always 0 on fresh conversations, failed/retried fresh fallbacks, or non-multi_turn calls.
+	CachedPromptTokens int
 }
 
 // RateLimitError 表示所有 IP slot 都达到了限流上限。

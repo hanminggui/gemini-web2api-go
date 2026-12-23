@@ -421,10 +421,11 @@ func handleGeminiCountTokens(w http.ResponseWriter, r *http.Request) {
 
 // geminiTurn 是一次生成的结果，翻成 candidates 用。
 type geminiTurn struct {
-	text      string
-	reasoning string
-	calls     []ToolCall
-	artifacts []MediaArtifact
+	text               string
+	reasoning          string
+	calls              []ToolCall
+	artifacts          []MediaArtifact
+	cachedPromptTokens int
 }
 
 // newGeminiTurn 从 callGemini 的结果里取出要回给客户端的东西。
@@ -434,6 +435,7 @@ func newGeminiTurn(text string, calls []ToolCall, res *StreamResult) geminiTurn 
 	t := geminiTurn{text: text, calls: calls}
 	if res != nil {
 		t.reasoning = res.Reasoning
+		t.cachedPromptTokens = res.CachedPromptTokens
 		if len(res.Artifacts) > 0 {
 			t.artifacts = res.Artifacts
 			t.text = strings.TrimSpace(extractResponseText(res.Raw))
@@ -463,10 +465,18 @@ func artifactParts(arts []MediaArtifact) []interface{} {
 	return parts
 }
 
-// geminiUsage 按 Google 的口径：candidatesTokenCount 不含思考，totalTokenCount 含。
+// geminiUsage 按 Google 的口径：candidatesTokenCount 不含思考，totalTokenCount 含；
+// cachedContentTokenCount 是 promptTokenCount 的子集，不重复计入 totalTokenCount。
 func geminiUsage(prompt string, t geminiTurn) map[string]int {
-	in, out := countTokens(prompt), countTokens(t.text)
+	in, out := countTokens(prompt), countOutputTokens(t.text, t.calls)
 	u := map[string]int{"promptTokenCount": in, "candidatesTokenCount": out, "totalTokenCount": in + out}
+	if t.cachedPromptTokens > 0 {
+		cached := t.cachedPromptTokens
+		if cached > in {
+			cached = in
+		}
+		u["cachedContentTokenCount"] = cached
+	}
 	if t.reasoning != "" {
 		th := countTokens(t.reasoning)
 		u["thoughtsTokenCount"] = th
@@ -558,11 +568,11 @@ func handleGenerateContent(w http.ResponseWriter, r *http.Request, model string)
 		if _, ok := err.(*ModelDowngradedError); ok {
 			status = 429
 		}
-		recordRequest("gemini.generateContent", g.modelName, g.prompt, "", res, status, err.Error(), false)
+		recordRequest("gemini.generateContent", g.modelName, g.prompt, "", nil, res, status, err.Error(), false)
 		writeGeminiCallError(w, err)
 		return
 	}
-	recordRequest("gemini.generateContent", g.modelName, g.prompt, text, res, 200, "", false)
+	recordRequest("gemini.generateContent", g.modelName, g.prompt, text, calls, res, 200, "", false)
 
 	t := newGeminiTurn(text, calls, res)
 	var parts []interface{}
@@ -703,7 +713,7 @@ func handleStreamGenerateContent(w http.ResponseWriter, r *http.Request, model s
 		if _, ok := err.(*ModelDowngradedError); ok {
 			status = 429
 		}
-		recordRequest("gemini.streamGenerateContent", g.modelName, g.prompt, "", res, status, err.Error(), true)
+		recordRequest("gemini.streamGenerateContent", g.modelName, g.prompt, "", nil, res, status, err.Error(), true)
 		if st.Started() {
 			st.fail(err)
 			return
@@ -711,7 +721,7 @@ func handleStreamGenerateContent(w http.ResponseWriter, r *http.Request, model s
 		writeGeminiCallError(w, err)
 		return
 	}
-	recordRequest("gemini.streamGenerateContent", g.modelName, g.prompt, text, res, 200, "", true)
+	recordRequest("gemini.streamGenerateContent", g.modelName, g.prompt, text, calls, res, 200, "", true)
 
 	t := newGeminiTurn(text, calls, res)
 	// 补发真流式没推到的尾巴：思考在前、正文在后，保持「先思考后回答」的顺序。

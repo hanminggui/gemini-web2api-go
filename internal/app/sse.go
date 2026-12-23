@@ -44,7 +44,7 @@ func (s *sseWriter) start() {
 	s.chunk(map[string]interface{}{"role": "assistant"}, nil, nil)
 }
 
-func (s *sseWriter) chunk(delta map[string]interface{}, finish interface{}, usage map[string]int) {
+func (s *sseWriter) chunk(delta map[string]interface{}, finish interface{}, usage map[string]interface{}) {
 	c := map[string]interface{}{
 		"id":      s.id,
 		"object":  "chat.completion.chunk",
@@ -105,7 +105,7 @@ func (s *sseWriter) SendToolCalls(tcs []ToolCall) {
 }
 
 // Finish 收尾：空 delta + finish_reason，可选 usage chunk，最后 [DONE]。
-func (s *sseWriter) Finish(reason string, usage map[string]int) {
+func (s *sseWriter) Finish(reason string, usage map[string]interface{}) {
 	s.start()
 	s.chunk(map[string]interface{}{}, reason, nil)
 	if usage != nil {

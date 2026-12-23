@@ -110,18 +110,18 @@ func TestUsageUsesTokenizer(t *testing.T) {
 	}
 
 	u := buildUsage(prompt, text, false)
-	if u["prompt_tokens"] != countTokens(prompt) || u["completion_tokens"] != countTokens(text) {
+	if u["prompt_tokens"].(int) != countTokens(prompt) || u["completion_tokens"].(int) != countTokens(text) {
 		t.Errorf("chat usage 没走 countTokens: %v", u)
 	}
-	if u["total_tokens"] != u["prompt_tokens"]+u["completion_tokens"] {
+	if u["total_tokens"].(int) != u["prompt_tokens"].(int)+u["completion_tokens"].(int) {
 		t.Errorf("total 不等于两者之和: %v", u)
 	}
-	if tokenizerOK && u["prompt_tokens"] == len(prompt)/4 {
+	if tokenizerOK && u["prompt_tokens"].(int) == len(prompt)/4 {
 		t.Errorf("prompt_tokens 落在 chars/4 上，仍是旧实现: %v", u)
 	}
 
 	r := buildUsage(prompt, text, true)
-	if r["input_tokens"] != countTokens(prompt) || r["output_tokens"] != countTokens(text) {
+	if r["input_tokens"].(int) != countTokens(prompt) || r["output_tokens"].(int) != countTokens(text) {
 		t.Errorf("responses usage 没走 countTokens: %v", r)
 	}
 	if _, ok := r["prompt_tokens"]; ok {

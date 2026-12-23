@@ -5,10 +5,12 @@ import (
 	"compress/gzip"
 	_ "embed"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
 	"strconv"
+	"strings"
 	"sync"
 	"unicode/utf8"
 
@@ -101,6 +103,46 @@ func countTokens(s string) int {
 		s = s[cut:]
 	}
 	return n
+}
+
+// toolCallsTokenText formats emitted tool calls (function name + JSON arguments)
+// into a deterministic JSON-per-line representation for output token counting and
+// response length logging. Synthetic call IDs are excluded because the model does
+// not generate them.
+func toolCallsTokenText(calls []ToolCall) string {
+	if len(calls) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	for i, tc := range calls {
+		if i > 0 {
+			b.WriteByte('\n')
+		}
+		nameJSON, _ := json.Marshal(tc.Function.Name)
+		args := strings.TrimSpace(tc.Function.Arguments)
+		if args == "" {
+			args = "{}"
+		}
+		b.WriteString(`{"name":`)
+		b.Write(nameJSON)
+		b.WriteString(`,"arguments":`)
+		b.WriteString(args)
+		b.WriteByte('}')
+	}
+	return b.String()
+}
+
+// countOutputTokens counts output tokens across visible text (stripping base64
+// media data URLs) and any emitted tool calls (function name + JSON arguments).
+func countOutputTokens(text string, calls []ToolCall) int {
+	out := 0
+	if clean := stripDataURLs(text); clean != "" {
+		out += countTokens(clean)
+	}
+	if tcText := toolCallsTokenText(calls); tcText != "" {
+		out += countTokens(tcText)
+	}
+	return out
 }
 
 // countChunkBytes 是分块数 token 的块长。

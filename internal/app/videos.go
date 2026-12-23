@@ -259,17 +259,17 @@ func runVideoJobWith(j *videoJob, images []pendingUpload, pin int64, cont *ConvR
 		videoJobsMu.Unlock()
 	}
 	if err != nil {
-		recordRequest("videos", j.Model, j.Prompt, "", res, 502, err.Error(), false)
+		recordRequest("videos", j.Model, j.Prompt, "", nil, res, 502, err.Error(), false)
 		finishVideoJob(j, nil, "", err.Error())
 		return
 	}
 	if res == nil || len(res.Artifacts) == 0 {
-		recordRequest("videos", j.Model, j.Prompt, "", res, 502, "no video produced", false)
+		recordRequest("videos", j.Model, j.Prompt, "", nil, res, 502, "no video produced", false)
 		finishVideoJob(j, nil, "", "no video produced")
 		return
 	}
 	a := res.Artifacts[0]
-	recordRequest("videos", j.Model, j.Prompt, "", res, 200, "", false)
+	recordRequest("videos", j.Model, j.Prompt, "", nil, res, 200, "", false)
 	finishVideoJob(j, a.Data, a.Mime, "")
 }
 

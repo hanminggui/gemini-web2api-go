@@ -55,8 +55,8 @@ func handleOptions(w http.ResponseWriter, r *http.Request) {
 
 // buildUsage 用 tiktoken 算 token 数，跟 requests 表里记的口径保持一致。
 // responsesAPI=true 时用 /v1/responses 的字段名（input_tokens/output_tokens）。
-func buildUsage(prompt, text string, responsesAPI bool) map[string]int {
-	return buildUsageWithReasoning(prompt, text, "", responsesAPI)
+func buildUsage(prompt, text string, responsesAPI bool) map[string]interface{} {
+	return buildUsageDetailed(prompt, text, nil, "", 0, responsesAPI)
 }
 
 // buildUsageWithReasoning 在 usage 里单列思考链的 token 数。
@@ -65,24 +65,53 @@ func buildUsage(prompt, text string, responsesAPI bool) map[string]int {
 // 算进去等于让用户为看不见的输出买单（下游 newapi 是按 completion_tokens 计费的）。
 // 单列在 completion_tokens_details.reasoning_tokens 里，跟 OpenAI 的做法一致，
 // 想计费的人自己加。
-func buildUsageWithReasoning(prompt, text, reasoning string, responsesAPI bool) map[string]int {
+func buildUsageWithReasoning(prompt, text, reasoning string, responsesAPI bool) map[string]interface{} {
+	return buildUsageDetailed(prompt, text, nil, reasoning, 0, responsesAPI)
+}
+
+// buildUsageDetailed builds OpenAI Chat Completions or Responses usage metadata,
+// counting both visible output text (excluding media data URLs) and emitted tool
+// calls, and exposing multi_turn cache hits and reasoning token details.
+func buildUsageDetailed(prompt, text string, calls []ToolCall, reasoning string, cachedPromptTokens int, responsesAPI bool) map[string]interface{} {
 	// 媒体产物是 base64 data URL，上百万字符。不计进 output token：那是二进制内容，
 	// 按 token 计费等于让用户为看不见的字节买单，下游 newapi 按 output token 收钱。
-	in, out := countTokens(prompt), countTokens(stripDataURLs(text))
+	in, out := countTokens(prompt), countOutputTokens(text, calls)
+	cached := cachedPromptTokens
+	if cached < 0 {
+		cached = 0
+	}
+	if cached > in {
+		cached = in
+	}
 	if responsesAPI {
-		return map[string]int{
+		u := map[string]interface{}{
 			"input_tokens":  in,
 			"output_tokens": out,
 			"total_tokens":  in + out,
 		}
+		if cached > 0 {
+			u["input_tokens_details"] = map[string]int{
+				"cached_tokens": cached,
+			}
+		}
+		return u
 	}
-	u := map[string]int{
+	u := map[string]interface{}{
 		"prompt_tokens":     in,
 		"completion_tokens": out,
 		"total_tokens":      in + out,
 	}
+	if cached > 0 {
+		u["prompt_tokens_details"] = map[string]int{
+			"cached_tokens": cached,
+		}
+	}
 	if reasoning != "" {
-		u["reasoning_tokens"] = countTokens(reasoning)
+		rt := countTokens(reasoning)
+		u["reasoning_tokens"] = rt
+		u["completion_tokens_details"] = map[string]int{
+			"reasoning_tokens": rt,
+		}
 	}
 	return u
 }
@@ -222,19 +251,20 @@ func mediaReply(mc ModelConfig, text string, res *StreamResult) (string, error) 
 // recordRequest writes one row of metadata to the requests table.
 // Privacy: the prompt/response strings themselves are never persisted —
 // only their length, model name, latency, status, and proxy info.
-func recordRequest(endpoint, model, prompt, response string, res *StreamResult, status int, errStr string, stream bool) {
+func recordRequest(endpoint, model, prompt, response string, calls []ToolCall, res *StreamResult, status int, errStr string, stream bool) {
 	// 媒体产物是超长 base64，剥掉再算 token/长度：既不让它污染统计，也免得在请求线程里
 	// 对上百万字符跑 tiktoken 白白拖慢。
 	response = stripDataURLs(response)
+	tcText := toolCallsTokenText(calls)
 	r := &RequestRow{
 		TS:            time.Now().Unix(),
 		Model:         model,
 		Status:        status,
 		Error:         errStr,
 		PromptChars:   len(prompt),
-		ResponseChars: len(response),
+		ResponseChars: len(response) + len(tcText),
 		PromptTokens:  countTokens(prompt),
-		OutputTokens:  countTokens(response),
+		OutputTokens:  countOutputTokens(response, calls),
 		Endpoint:      endpoint,
 	}
 	if stream {
@@ -360,7 +390,7 @@ func handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		if downgraded {
 			status = 429
 		}
-		recordRequest("chat.completions", modelName, prompt, "", res, status, err.Error(), stream)
+		recordRequest("chat.completions", modelName, prompt, "", nil, res, status, err.Error(), stream)
 		if sse != nil && sse.Started() {
 			sse.Fail(err) // 已经开流，HTTP 状态码改不了了
 			return
@@ -406,11 +436,11 @@ func handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		finish = "tool_calls"
 	}
 
-	recordRequest("chat.completions", modelName, prompt, text, res, 200, "", stream)
+	recordRequest("chat.completions", modelName, prompt, text, toolCalls, res, 200, "", stream)
 	if stream {
-		var usage map[string]int
+		var usage map[string]interface{}
 		if includeUsage {
-			usage = usageOf(prompt, text, res)
+			usage = usageOf(prompt, text, toolCalls, res)
 		}
 		// 真流式已发出的不重发，只补尾巴；有 tools 时没走真流式，这里发全量。
 		// 思考链同理，且要在正文之前补——保持「先思考后回答」的顺序。
@@ -441,17 +471,28 @@ func handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 			"message":       msg,
 			"finish_reason": finish,
 		}},
-		"usage": usageOf(prompt, text, res),
+		"usage": usageOf(prompt, text, toolCalls, res),
 	})
 }
 
-// usageOf 是 buildUsageWithReasoning 的便捷包装，res 可能为 nil。
-func usageOf(prompt, text string, res *StreamResult) map[string]int {
+// usageOf 是 buildUsageDetailed 的 OpenAI Chat Completions 包装，res 可能为 nil。
+func usageOf(prompt, text string, calls []ToolCall, res *StreamResult) map[string]interface{} {
 	r := ""
+	cached := 0
 	if res != nil {
 		r = res.Reasoning
+		cached = res.CachedPromptTokens
 	}
-	return buildUsageWithReasoning(prompt, text, r, false)
+	return buildUsageDetailed(prompt, text, calls, r, cached, false)
+}
+
+// responsesUsageOf 是 buildUsageDetailed 的 OpenAI Responses 包装，res 可能为 nil。
+func responsesUsageOf(prompt, text string, calls []ToolCall, res *StreamResult) map[string]interface{} {
+	cached := 0
+	if res != nil {
+		cached = res.CachedPromptTokens
+	}
+	return buildUsageDetailed(prompt, text, calls, "", cached, true)
 }
 
 // remainingText 返回最终文本里还没通过 onDelta 发出去的部分。
@@ -669,7 +710,7 @@ func handleResponses(w http.ResponseWriter, r *http.Request) {
 		if downgraded {
 			status = 429
 		}
-		recordRequest("responses", modelName, prompt, "", res, status, err.Error(), stream)
+		recordRequest("responses", modelName, prompt, "", nil, res, status, err.Error(), stream)
 		if stream {
 			errObj := map[string]string{"message": err.Error()}
 			if downgraded {
@@ -736,7 +777,7 @@ func handleResponses(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
-	recordRequest("responses", modelName, prompt, text, res, 200, "", stream)
+	recordRequest("responses", modelName, prompt, text, toolCalls, res, 200, "", stream)
 	if stream {
 		// 补上闸门扣住、或前缀 diff 跳过的尾巴，再发终态事件。
 		if rest := remainingOf(text, sentText(res, gate)); rest != "" {
@@ -790,7 +831,7 @@ func handleResponses(w http.ResponseWriter, r *http.Request) {
 			"status": "completed",
 			"model":  modelName,
 			"output": output,
-			"usage":  buildUsage(prompt, text, true),
+			"usage":  responsesUsageOf(prompt, text, toolCalls, res),
 		}
 		writeEvent("response.completed", map[string]interface{}{
 			"type":     "response.completed",
@@ -806,6 +847,6 @@ func handleResponses(w http.ResponseWriter, r *http.Request) {
 		"status":     "completed",
 		"model":      modelName,
 		"output":     output,
-		"usage":      buildUsage(prompt, text, true),
+		"usage":      responsesUsageOf(prompt, text, toolCalls, res),
 	})
 }
