@@ -187,31 +187,70 @@ func foldModelName(s string) string {
 	return strings.TrimSpace(modelNameFoldRe.ReplaceAllString(strings.ToLower(s), " "))
 }
 
+// stripLeadingIntGen strips a single leading pure-integer generation token
+// (e.g. "4 neon" -> "neon") while keeping dotted versions ("3.1 pro", "3.6 flash")
+// and single-token names intact.
+func stripLeadingIntGen(folded string) string {
+	first, rest, ok := strings.Cut(folded, " ")
+	if !ok || first == "" || rest == "" {
+		return folded
+	}
+	for i := 0; i < len(first); i++ {
+		if first[i] < '0' || first[i] > '9' {
+			return folded
+		}
+	}
+	return rest
+}
+
+func wordPrefixMatch(got, want string) bool {
+	return got == want || strings.HasPrefix(got, want+" ")
+}
+
+// modelNameMatches checks whether a reported upstream display name matches an
+// expected model name at a word boundary, tolerating omission of a leading
+// pure-integer generation token on one side (e.g. "Neon High" <-> "4 Neon",
+// "4 Helium High" <-> "Helium") while never matching different explicit
+// generations ("5 Neon" vs "4 Neon") or stripping dotted versions ("3.1 Pro" vs "Pro").
+func modelNameMatches(got, want string) bool {
+	g, w := foldModelName(got), foldModelName(want)
+	if g == "" || w == "" {
+		return false
+	}
+	if wordPrefixMatch(g, w) {
+		return true
+	}
+	gb, wb := stripLeadingIntGen(g), stripLeadingIntGen(w)
+	if (gb != g) != (wb != w) {
+		return wordPrefixMatch(gb, wb)
+	}
+	return false
+}
+
 // modelDowngraded 判断服务端自报的显示名是不是请求的那个模型。
 //
 // 按「整词前缀」比：思考档会在名字后面挂后缀（"3.1 Pro High"、"3.6 Flash 扩展"），
 // 后缀改过名（扩展 → High），所以只认前缀；但必须断在词边界，否则 "3.5 Flash" 会
-// 把 "3.5 Flash-Lite" 当成自己。
+// 把 "3.5 Flash-Lite" 当成自己。2026-12-18 起网页端省略了纯整数代际前缀（"Neon" /
+// "Helium" / "Carbon"），由 modelNameMatches 兼容单侧省略，不剥离小数版本号（"3.1"）。
 //
 // 看不见就不判：没自报（reported 为空）或模型没登记 Upstream 一律当没降级——
 // 误报会让开了开关的人白白丢请求，比漏判更伤。
-// 已确认的原地改名可由 UpstreamAliases 放行（旧 Flash → Hydrogen）；显式 Hydrogen
-// 条目没有旧名别名，因此返回 3.8 Flash 时仍会报降级。
+// 已确认的原地改名可由 UpstreamAliases 放行（旧 Flash / Hydrogen → Helium）；显式 Helium
+// 条目不放行 3.8 Flash 或 3.5 Flash-Lite，返回旧档或低档时仍会报降级。
 func modelDowngraded(mc ModelConfig, reported string) bool {
-	want := foldModelName(mc.Upstream)
-	got := foldModelName(reported)
-	if want == "" || got == "" {
+	if foldModelName(mc.Upstream) == "" || foldModelName(reported) == "" {
 		return false
 	}
 	// 上游切到了生图 / 音乐后端：不是额度降级，换号只会重复生成（#105）
 	if reportedMediaTool(reported) != 0 {
 		return false
 	}
-	if got == want || strings.HasPrefix(got, want+" ") {
+	if modelNameMatches(reported, mc.Upstream) {
 		return false
 	}
 	for _, alias := range mc.UpstreamAliases {
-		if name := foldModelName(alias); name != "" && (got == name || strings.HasPrefix(got, name+" ")) {
+		if modelNameMatches(reported, alias) {
 			return false
 		}
 	}

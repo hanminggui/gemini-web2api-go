@@ -142,6 +142,46 @@ func TestReadBodyStopsOnCallbackError(t *testing.T) {
 	}
 }
 
+func TestModelNameMatches(t *testing.T) {
+	cases := []struct {
+		got, want string
+		wantMatch bool
+	}{
+		{"Neon", "4 Neon", true},
+		{"Neon High", "4 Neon", true},
+		{"Carbon", "4 Carbon", true},
+		{"Carbon High", "4 Carbon", true},
+		{"Helium", "4 Helium", true},
+		{"Helium High", "4 Helium", true},
+		{"Helium", "Helium", true},
+		{"Helium High", "Helium", true},
+		{"4 Helium", "Helium", true},
+		{"4 Helium High", "Helium", true},
+		{"Hydrogen", "4 Hydrogen", true},
+		{"Hydrogen High", "4 Hydrogen", true},
+		{"3.1 Pro High", "3.1 Pro", true},
+		{"Neonate", "4 Neon", false},
+		{"Neonate", "Neon", false},
+		{"5 Neon", "4 Neon", false},
+		{"Helium", "4 Neon", false},
+		{"Neon", "4 Carbon", false},
+		{"3.5 Flash-Lite", "4 Neon", false},
+		{"3.5 Flash-Lite", "Helium", false},
+		{"Pro", "3.1 Pro", false},
+		{"Flash", "3.6 Flash", false},
+		{"3.5 Flash", "3.5 Flash-Lite", false},
+		{"Heliumium", "Helium", false},
+		{"Hydrogenium", "4 Hydrogen", false},
+		{"", "Helium", false},
+		{"Helium", "", false},
+	}
+	for _, c := range cases {
+		if got := modelNameMatches(c.got, c.want); got != c.wantMatch {
+			t.Errorf("modelNameMatches(%q, %q) = %v, want %v", c.got, c.want, got, c.wantMatch)
+		}
+	}
+}
+
 func TestModelDowngraded(t *testing.T) {
 	cases := []struct {
 		model, reported string
@@ -165,6 +205,41 @@ func TestModelDowngraded(t *testing.T) {
 		{"gemini-4-neon-thinking", "4 Neon High", false},
 		{"gemini-4-neon", "3.5 Flash-Lite", true},
 		{"gemini-4-neon", "4 Hydrogen", true},
+		// 2026-12-18 改名与省略纯整数代际前缀（#181 / #186）
+		{"gemini-4-neon", "Neon", false},
+		{"gemini-4-neon-thinking", "Neon High", false},
+		{"gemini-3.1-pro", "Neon", false},
+		{"gemini-3.1-pro-thinking", "Neon High", false},
+		{"gemini-4-carbon", "Carbon", false},
+		{"gemini-4-carbon", "Carbon High", false},
+		{"gemini-4-argon", "Carbon", false},
+		{"gemini-4-argon-thinking", "Carbon High", false},
+		{"gemini-helium", "Helium", false},
+		{"gemini-helium-thinking", "Helium High", false},
+		{"gemini-helium", "4 Helium", false},
+		{"gemini-helium-thinking", "4 Helium High", false},
+		{"gemini-helium", "4 Hydrogen", false},
+		{"gemini-helium", "Hydrogen", false},
+		{"gemini-4-helium", "Helium", false},
+		{"gemini-4-helium-thinking", "Helium High", false},
+		{"gemini-4-hydrogen", "Helium", false},
+		{"gemini-4-hydrogen", "4 Helium", false},
+		{"gemini-4-hydrogen-thinking", "Helium High", false},
+		{"gemini-3.6-flash", "Helium", false},
+		{"gemini-3.6-flash-thinking", "Helium High", false},
+		{"gemini-3.8-flash", "Helium", false},
+		{"gemini-3.8-flash-thinking", "Helium High", false},
+		{"gemini-3.7-flash", "4 Helium", false},
+		{"gemini-3.7-flash-thinking", "Helium High", false},
+		// Generation-less matching must still reject real downgrades and partial words.
+		{"gemini-helium", "3.8 Flash", true},
+		{"gemini-helium", "3.5 Flash-Lite", true},
+		{"gemini-helium-thinking", "3.5 Flash-Lite", true},
+		{"gemini-helium", "Heliumium", true},
+		{"gemini-4-neon", "Helium", true},
+		{"gemini-4-neon", "Neonate", true},
+		{"gemini-4-carbon", "Neon", true},
+		{"gemini-3.1-pro", "Pro", true},
 		{"gemini-3.7-flash", "3.8 Flash", false},
 		{"gemini-4-hydrogen", "4 Hydrogen", false},
 		{"gemini-4-hydrogen-thinking", "4 Hydrogen High", false},

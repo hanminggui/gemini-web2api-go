@@ -85,3 +85,81 @@ func TestHydrogenCookieGateAndModelLists(t *testing.T) {
 		})
 	}
 }
+
+func TestHeliumRouting(t *testing.T) {
+	withPoolCookie(t)
+	for _, tc := range []struct {
+		name       string
+		think      int
+		wantHeader string
+	}{
+		{"gemini-helium", 1, "CAEqEDU2ZmRkMTk5MzEyODE1ZTJ4AYABAQ=="},
+		{"gemini-helium-thinking", 2, "CAEqEDU2ZmRkMTk5MzEyODE1ZTJ4AYABAg=="},
+		{"gemini-4-helium", 1, "CAEqEDU2ZmRkMTk5MzEyODE1ZTJ4AYABAQ=="},
+		{"gemini-4-helium-thinking", 2, "CAEqEDU2ZmRkMTk5MzEyODE1ZTJ4AYABAg=="},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			name, mc, err := resolveModel(tc.name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if name != tc.name || mc.HexID != hexHydrogen4 || mc.Mode != 1 ||
+				mc.thinkWire() != tc.think || mc.Upstream != "Helium" {
+				t.Fatalf("unexpected Helium route: name=%s config=%+v", name, mc)
+			}
+			if !modelNeedsLogin(mc) {
+				t.Fatal("Helium must use a signed-in account")
+			}
+			if got := wcModelHeaderBin(mc.HexID, mc.Mode, mc.thinkWire()); got != tc.wantHeader {
+				t.Errorf("WebChannel model header = %s, want %s", got, tc.wantHeader)
+			}
+		})
+	}
+	// Verify withThinking toggles between gemini-helium and gemini-helium-thinking.
+	if got := withThinking("gemini-helium", Models["gemini-helium"], thinkingHigh); got.thinkWire() != thinkingExtended {
+		t.Errorf("withThinking(gemini-helium, high) thinkWire=%d, want %d", got.thinkWire(), thinkingExtended)
+	}
+	if got := withThinking("gemini-helium-thinking", Models["gemini-helium-thinking"], thinkingOff); got.thinkWire() != thinkingNormal {
+		t.Errorf("withThinking(gemini-helium-thinking, off) thinkWire=%d, want %d", got.thinkWire(), thinkingNormal)
+	}
+}
+
+func TestHeliumCookieGateAndModelLists(t *testing.T) {
+	for _, signedIn := range []bool{false, true} {
+		label := "anonymous"
+		if signedIn {
+			label = "signed-in"
+		}
+		t.Run(label, func(t *testing.T) {
+			if signedIn {
+				withPoolCookie(t)
+			}
+			for _, name := range []string{"gemini-helium", "gemini-helium-thinking", "gemini-4-helium", "gemini-4-helium-thinking"} {
+				_, _, err := resolveModel(name)
+				if signedIn && err != nil {
+					t.Fatalf("%s: %v", name, err)
+				}
+				if !signedIn && (err == nil || !strings.Contains(err.Error(), "cookie")) {
+					t.Fatalf("%s: anonymous selection must explain cookie requirement, got %v", name, err)
+				}
+				for _, endpoint := range []struct {
+					path   string
+					handle http.HandlerFunc
+					entry  string
+				}{
+					{"/v1/models", handleModels, `"id":"` + name + `"`},
+					{"/v1beta/models", handleGeminiModels, `"name":"models/` + name + `"`},
+				} {
+					w := httptest.NewRecorder()
+					endpoint.handle(w, httptest.NewRequest(http.MethodGet, endpoint.path, nil))
+					if w.Code != http.StatusOK {
+						t.Fatalf("%s: status %d", endpoint.path, w.Code)
+					}
+					if listed := strings.Contains(w.Body.String(), endpoint.entry); listed != signedIn {
+						t.Errorf("%s lists %s = %v, want %v", endpoint.path, name, listed, signedIn)
+					}
+				}
+			}
+		})
+	}
+}

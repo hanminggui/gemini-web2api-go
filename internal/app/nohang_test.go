@@ -11,13 +11,16 @@ func TestApplyNoHangSlots(t *testing.T) {
 		tw       int
 		want49   interface{}
 	}{
-		{1, true, 6, thinkingNormal, 40},  // 付费号 Hydrogen
+		{1, true, 6, thinkingNormal, 40},  // 付费号 Helium（原 Hydrogen）
 		{6, true, 6, thinkingNormal, 40},  // 付费号 mode 6（Auto）
-		{1, true, 6, 2, nil},              // 付费号 Hydrogen High 不补，保住 High
+		{1, true, 6, 2, 40},               // 付费号 Helium High 也要补 49=40，否则降级成 3.5 Flash-Lite（#187）
+		{6, true, 6, 2, 40},               // 付费号 mode 6 思考档一并补
 		{1, true, 1, thinkingNormal, nil}, // 免费号不补
+		{1, true, 1, 2, nil},              // 免费号思考档不补
 		{6, true, 1, thinkingNormal, nil},
 		{1, true, 0, thinkingNormal, nil},  // 档位查不到按免费号
 		{1, false, 0, thinkingNormal, nil}, // 匿名不补（带 40 会回空响应）
+		{1, false, 0, 2, nil},              // 匿名思考档不补
 		{3, true, 1, thinkingNormal, 40},   // Neon 只有付费号能用，不查档位
 		{3, true, 0, 2, 40},                // Neon 思考档不带 49 也挂，照补
 		{3, false, 0, thinkingNormal, nil},
@@ -28,6 +31,7 @@ func TestApplyNoHangSlots(t *testing.T) {
 		{3, true, ws, 2, 0},
 		{8, true, ws, thinkingNormal, 0},
 		{1, true, ws, thinkingNormal, nil},
+		{1, true, ws, 2, nil},
 		{6, true, ws, thinkingNormal, nil},
 	}
 	for _, c := range cases {
