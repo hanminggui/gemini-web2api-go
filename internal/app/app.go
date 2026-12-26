@@ -158,6 +158,10 @@ func Run() {
 		mux.HandleFunc("/admin/api/test", requireAuth(handleAdminTest))
 		mux.HandleFunc("/admin/api/video-quota", requireAuth(handleAdminVideoQuota))
 		mux.HandleFunc("/admin/api/quota", requireAuth(handleAdminQuota))
+		mux.HandleFunc("/admin/api/quota-stats/summary", requireAuth(handleAdminQuotaStatsSummary))
+		mux.HandleFunc("/admin/api/quota-stats/history", requireAuth(handleAdminQuotaStatsHistory))
+		mux.HandleFunc("/admin/api/quota-stats/collect", requireAuth(handleAdminQuotaStatsCollect))
+		mux.HandleFunc("/admin/api/quota-stats/status", requireAuth(handleAdminQuotaStatsStatus))
 		mux.HandleFunc("/admin/api/logs", requireAuth(handleAdminLogs))
 	}
 

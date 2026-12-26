@@ -86,6 +86,11 @@ type Config struct {
 	// 缓存率系数（0.0 ~ 1.0）：开关开启时，上报的 cached_tokens = round(actualCached * scale)，
 	// 再 clamp 到 [0, promptTokens]；若结果 <= 0 则不上报。默认 1.0。
 	CachedTokensScale float64 `json:"cached_tokens_scale"`
+	// 号池用量定时统计配置：默认关闭定时采集，需要时在面板「设置」开启。
+	QuotaStatsEnabled       bool `json:"quota_stats_enabled"`
+	QuotaStatsIntervalMin   int  `json:"quota_stats_interval_min"`
+	QuotaStatsJitterSec     int  `json:"quota_stats_jitter_sec"`
+	QuotaStatsRetentionDays int  `json:"quota_stats_retention_days"`
 }
 
 var (
@@ -136,6 +141,10 @@ func defaultConfig() Config {
 		StrictModelCooldownMin: 300,
 		ReportCachedTokens:     true,
 		CachedTokensScale:      1.0,
+		QuotaStatsEnabled:      false,
+		QuotaStatsIntervalMin:  60,
+		QuotaStatsJitterSec:    120,
+		QuotaStatsRetentionDays: 90,
 	}
 }
 

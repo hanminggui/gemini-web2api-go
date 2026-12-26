@@ -98,6 +98,11 @@ type RuntimeConfig struct {
 	// reportedCached = round(actualCached * scale)，再 clamp 到 [0, promptTokens]；<= 0 则不上报。
 	// 默认 1.0。
 	CachedTokensScale float64 `json:"cached_tokens_scale"`
+	// 号池用量定时统计配置：
+	QuotaStatsEnabled       bool `json:"quota_stats_enabled"`
+	QuotaStatsIntervalMin   int  `json:"quota_stats_interval_min"`
+	QuotaStatsJitterSec     int  `json:"quota_stats_jitter_sec"`
+	QuotaStatsRetentionDays int  `json:"quota_stats_retention_days"`
 }
 
 const runtimeConfigKey = "runtime_config"
@@ -143,14 +148,30 @@ func initRuntimeConfig() {
 		StreamKeepaliveSec:     cfg.StreamKeepaliveSec,
 		StreamIdleTimeoutSec:   cfg.StreamIdleTimeoutSec,
 		ImageFallbackModels:    cfg.ImageFallbackModels,
-		ReportCachedTokens:     cfg.ReportCachedTokens,
-		CachedTokensScale:      cfg.CachedTokensScale,
+		ReportCachedTokens:      cfg.ReportCachedTokens,
+		CachedTokensScale:       cfg.CachedTokensScale,
+		QuotaStatsEnabled:       cfg.QuotaStatsEnabled,
+		QuotaStatsIntervalMin:   cfg.QuotaStatsIntervalMin,
+		QuotaStatsJitterSec:     cfg.QuotaStatsJitterSec,
+		QuotaStatsRetentionDays: cfg.QuotaStatsRetentionDays,
+	}
+	if base.QuotaStatsIntervalMin <= 0 {
+		base.QuotaStatsIntervalMin = 60
+	}
+	if base.QuotaStatsRetentionDays <= 0 {
+		base.QuotaStatsRetentionDays = 90
 	}
 	replaceRetiredDefault(&base)
 	pruneImageFallbackModels(&base)
 	if raw := kvGet(runtimeConfigKey); raw != "" {
 		saved := base
 		if err := json.Unmarshal([]byte(raw), &saved); err == nil {
+			if saved.QuotaStatsIntervalMin <= 0 {
+				saved.QuotaStatsIntervalMin = 60
+			}
+			if saved.QuotaStatsRetentionDays <= 0 {
+				saved.QuotaStatsRetentionDays = 90
+			}
 			// 先换掉已下线的默认模型再校验：不然校验失败会把整份面板配置一起丢掉。
 			replaceRetiredDefault(&saved)
 			pruneImageFallbackModels(&saved)
@@ -209,6 +230,9 @@ func validateRuntimeConfig(c RuntimeConfig) error {
 		{"strict_model_cooldown_min", c.StrictModelCooldownMin, 0, 10080},
 		{"stream_keepalive_sec", c.StreamKeepaliveSec, 0, 300},
 		{"stream_idle_timeout_sec", c.StreamIdleTimeoutSec, 0, 600},
+		{"quota_stats_interval_min", c.QuotaStatsIntervalMin, 5, 1440},
+		{"quota_stats_jitter_sec", c.QuotaStatsJitterSec, 0, 3600},
+		{"quota_stats_retention_days", c.QuotaStatsRetentionDays, 1, 3650},
 	} {
 		if r.v < r.min || r.v > r.max {
 			return fmt.Errorf("%s=%d 超出允许范围 [%d, %d]", r.name, r.v, r.min, r.max)
@@ -247,6 +271,7 @@ func saveRuntimeConfig(next RuntimeConfig) error {
 	rtMu.Lock()
 	rtVal = next
 	rtMu.Unlock()
+	notifyQuotaScheduler()
 	logf("[config] 运行时配置已更新")
 	return nil
 }

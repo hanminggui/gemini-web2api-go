@@ -110,6 +110,8 @@ func accountQuotaReset(accountID int64) (time.Time, bool) {
 		logf("[strict_model] 账号 #%d 查用量失败: %v", accountID, err)
 		return time.Time{}, false
 	}
+	now := time.Now()
+	archiveUsageBody(*a, body, now, now.UnixMilli(), "strict_model")
 	return exhaustedQuotaReset(body)
 }
 

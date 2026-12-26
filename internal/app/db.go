@@ -117,6 +117,39 @@ CREATE TABLE IF NOT EXISTS accounts (
     authuser      INTEGER NOT NULL DEFAULT 0      -- 浏览器多号登录时的账号序号（/u/N），0 = 默认号
 );
 CREATE INDEX IF NOT EXISTS idx_accounts_pick ON accounts(status, last_used_at);
+
+-- 号池用量静态快照：每次查询（定时/手动/api_quota/strict_model）均落库存档，统计看板只读本表。
+CREATE TABLE IF NOT EXISTS quota_snapshots (
+    id                INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts                INTEGER NOT NULL,
+    batch_id          INTEGER NOT NULL DEFAULT 0,
+    source            TEXT NOT NULL DEFAULT 'manual',
+    account_id        INTEGER NOT NULL,
+    account_label     TEXT NOT NULL DEFAULT '',
+    tier              INTEGER NOT NULL DEFAULT 0,
+    ok                INTEGER NOT NULL DEFAULT 0,
+    error             TEXT NOT NULL DEFAULT '',
+    has_5h            INTEGER NOT NULL DEFAULT 0,
+    h5_remaining      DOUBLE PRECISION NOT NULL DEFAULT 0,
+    h5_capacity       DOUBLE PRECISION NOT NULL DEFAULT 0,
+    h5_used           DOUBLE PRECISION NOT NULL DEFAULT 0,
+    h5_used_ratio     DOUBLE PRECISION NOT NULL DEFAULT 0,
+    h5_used_percent   DOUBLE PRECISION NOT NULL DEFAULT 0,
+    h5_resets_at      INTEGER NOT NULL DEFAULT 0,
+    has_weekly        INTEGER NOT NULL DEFAULT 0,
+    wk_remaining      DOUBLE PRECISION NOT NULL DEFAULT 0,
+    wk_capacity       DOUBLE PRECISION NOT NULL DEFAULT 0,
+    wk_used           DOUBLE PRECISION NOT NULL DEFAULT 0,
+    wk_used_ratio     DOUBLE PRECISION NOT NULL DEFAULT 0,
+    wk_used_percent   DOUBLE PRECISION NOT NULL DEFAULT 0,
+    wk_resets_at      INTEGER NOT NULL DEFAULT 0,
+    has_credits       INTEGER NOT NULL DEFAULT 0,
+    credits_remaining DOUBLE PRECISION NOT NULL DEFAULT 0,
+    buckets_json      TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_quota_snapshots_ts ON quota_snapshots(ts);
+CREATE INDEX IF NOT EXISTS idx_quota_snapshots_acct_ts ON quota_snapshots(account_id, ts);
+CREATE INDEX IF NOT EXISTS idx_quota_snapshots_batch ON quota_snapshots(batch_id);
 `
 
 func getDB() *dbx {

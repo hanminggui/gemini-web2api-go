@@ -11,6 +11,7 @@ import (
 //  3. retention: deletes raw requests older than rtCfg().RetentionDays
 //  4. proxy cache reload: every 60s pull proxies from DB
 func startScheduler() {
+	startQuotaScheduler()
 	go func() {
 		// On boot: catch up any aggregations missed while service was down.
 		aggregateHourlyCatchup()
@@ -271,4 +272,5 @@ func retentionSweep() {
 		logf("[retention] purged %d old request rows", n)
 	}
 	_, _ = getDB().Exec(`DELETE FROM sessions WHERE expires_at < ?`, time.Now().Unix())
+	quotaSnapshotRetentionSweep()
 }

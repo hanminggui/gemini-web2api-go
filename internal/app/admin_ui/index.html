@@ -365,6 +365,97 @@
   /* 导入 Cookie 的 JSON 框要宽一点，窄屏下别把弹窗撑爆 */
   .modal.wide { width: min(620px, 94vw); }
 
+  /* ── 号池用量看板 ────────────────────────────────────────────────────── */
+  .qs-toolbar {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 12px; flex-wrap: wrap; padding: 12px 18px;
+  }
+  .qs-status-line { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13px; }
+  .qs-progress {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 4px 12px; border-radius: var(--r-pill);
+    background: var(--nav-on); color: var(--nav-on-fg); font-size: 12px; font-weight: 500;
+  }
+  .qs-spin {
+    width: 12px; height: 12px; border-radius: 50%;
+    border: 2px solid rgba(11,87,208,.25); border-top-color: var(--nav-on-fg);
+    animation: qs-rot .8s linear infinite;
+  }
+  @keyframes qs-rot { to { transform: rotate(360deg); } }
+  .qs-kpi-row {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
+    gap: 14px; margin-bottom: 14px;
+  }
+  .qs-kpi .value { font-size: 24px; }
+  .qs-bar {
+    height: 6px; border-radius: var(--r-pill); background: var(--surface-press);
+    overflow: hidden; margin-top: 8px;
+  }
+  .qs-bar > i {
+    display: block; height: 100%; border-radius: var(--r-pill);
+    transition: width .35s cubic-bezier(.2,0,0,1);
+  }
+  .qs-bar.mini { height: 5px; margin-top: 4px; max-width: 160px; }
+  .qs-bar > i.ok { background: var(--g-blue); }
+  .qs-bar > i.wk { background: var(--g-purple); }
+  .qs-bar > i.warn { background: #E37400; }
+  .qs-bar > i.danger { background: var(--fail); }
+  .qs-gauges {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: center;
+    padding-top: 6px;
+  }
+  .qs-gauge-box {
+    display: flex; flex-direction: column; align-items: center; gap: 10px;
+    background: var(--bg); border-radius: 14px; padding: 16px 12px;
+  }
+  .qs-gauge-wrap { position: relative; width: 148px; height: 148px; }
+  .qs-gauge-center {
+    position: absolute; inset: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; pointer-events: none;
+  }
+  .qs-gauge-center b { font-size: 22px; font-weight: 500; font-variant-numeric: tabular-nums; line-height: 1.15; }
+  .qs-gauge-center span { font-size: 11px; color: var(--muted); }
+  .qs-gauge-meta { text-align: center; font-size: 12px; color: var(--text-2); line-height: 1.5; }
+  .qs-gauge-meta .muted { font-size: 11.5px; }
+  .qs-seg {
+    display: inline-flex; background: var(--surface-hi); padding: 3px;
+    border-radius: var(--r-pill); gap: 2px;
+  }
+  .qs-seg button {
+    all: unset; cursor: pointer; padding: 5px 12px; border-radius: var(--r-pill);
+    font-size: 12.5px; color: var(--text-2); transition: background .15s, color .15s;
+    white-space: nowrap;
+  }
+  .qs-seg button:hover { background: var(--surface-press); }
+  .qs-seg button.active { background: var(--card); color: var(--nav-on-fg); font-weight: 500; box-shadow: 0 1px 2px rgba(60,64,67,.12); }
+  .qs-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+  .qs-chip {
+    all: unset; cursor: pointer; padding: 4px 11px; border-radius: var(--r-pill);
+    font-size: 12px; background: var(--surface-hi); color: var(--text-2);
+    border: 1px solid transparent; display: inline-flex; align-items: center; gap: 6px;
+  }
+  .qs-chip:hover { background: var(--surface-press); }
+  .qs-chip.active { background: var(--nav-on); color: var(--nav-on-fg); border-color: rgba(11,87,208,.25); font-weight: 500; }
+  .qs-chip .sw { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+  .qs-credits-pill {
+    margin-top: 12px; padding: 8px 12px; border-radius: 10px;
+    background: var(--surface-hi); font-size: 12.5px; color: var(--text-2);
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  .qs-bar-scroll { max-height: 360px; overflow-y: auto; }
+  .qs-bar-wrap { position: relative; min-height: 240px; width: 100%; }
+  .qs-bar-wrap canvas { position: absolute; inset: 0; width: 100% !important; height: 100% !important; }
+  .qs-hist-wrap { position: relative; height: 310px; width: 100%; }
+  .qs-hist-wrap canvas { position: absolute; inset: 0; width: 100% !important; height: 100% !important; }
+  .qs-cell-main { font-size: 12.5px; font-variant-numeric: tabular-nums; display: flex; justify-content: space-between; gap: 8px; max-width: 160px; }
+  .qs-cell-sub { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; margin-top: 2px; }
+  .tier-badge { display: inline-block; padding: 1px 7px; border-radius: var(--r-pill); font-size: 11px; background: var(--surface-hi); color: var(--text-2); margin-left: 4px; }
+  .tier-badge.ultra { background: #F3E8FD; color: #6B21A8; }
+  .tier-badge.paid { background: var(--nav-on); color: var(--nav-on-fg); }
+  .tier-badge.free { background: var(--surface-hi); color: var(--muted); }
+  .tier-badge.ws { background: var(--warn-bg); color: var(--warn); }
+  @media (max-width: 680px) { .qs-gauges { grid-template-columns: 1fr; } }
+
   @media (max-width: 1100px) { .grid-main { grid-template-columns: 1fr; } }
   @media (max-width: 900px) {
     #app { flex-direction: column; }
@@ -553,6 +644,138 @@ const pages = {
     `;
   },
 
+  quota_stats: async () => {
+    return `
+      <div class="panel qs-toolbar">
+        <div class="qs-status-line" id="qsStatusLine">
+          <span class="badge muted">${t('加载中…')}</span>
+        </div>
+        <div class="controls">
+          <span id="qsProgress" style="display:none"></span>
+          <button class="btn" id="qsCollectBtn" onclick="triggerQuotaCollect()">立即采集（错峰）</button>
+          <button class="btn muted" onclick="loadQuotaStatsPage(true)">刷新视图</button>
+          <button class="btn muted" onclick="switchPage('settings')">定时设置</button>
+        </div>
+      </div>
+
+      <div class="qs-kpi-row" id="qsKpiRow">
+        <div class="kpi qs-kpi"><div class="label">总号池 5h 水位</div><div class="value">—</div></div>
+        <div class="kpi qs-kpi"><div class="label">总号池周水位</div><div class="value">—</div></div>
+        <div class="kpi qs-kpi"><div class="label">账号覆盖 / 健康</div><div class="value">—</div></div>
+        <div class="kpi qs-kpi"><div class="label">最新静态存档</div><div class="value">—</div></div>
+        <div class="kpi qs-kpi"><div class="label">定时任务状态</div><div class="value">—</div></div>
+      </div>
+
+      <div class="grid-2">
+        <div class="panel">
+          <h2>总号池 5h & 周水位总览</h2>
+          <div class="qs-gauges">
+            <div class="qs-gauge-box">
+              <div class="qs-gauge-wrap">
+                <canvas id="qsGauge5h"></canvas>
+                <div class="qs-gauge-center"><b id="qsGauge5hPct">—</b><span>5h 已用</span></div>
+              </div>
+              <div class="qs-gauge-meta" id="qsGauge5hMeta">暂无静态快照</div>
+            </div>
+            <div class="qs-gauge-box">
+              <div class="qs-gauge-wrap">
+                <canvas id="qsGaugeWk"></canvas>
+                <div class="qs-gauge-center"><b id="qsGaugeWkPct">—</b><span>周已用</span></div>
+              </div>
+              <div class="qs-gauge-meta" id="qsGaugeWkMeta">暂无静态快照</div>
+            </div>
+          </div>
+          <div id="qsCreditsBox"></div>
+        </div>
+
+        <div class="panel">
+          <h2>各账号 5h vs 周对比
+            <span class="hint" style="font-weight:400;font-size:12px;">点击柱条可下钻单号曲线</span>
+          </h2>
+          <div class="qs-bar-scroll" id="qsBarScroll">
+            <div class="qs-bar-wrap" id="qsBarWrap"><canvas id="qsBarChart"></canvas></div>
+            <div class="empty" id="qsBarEmpty" style="display:none">暂无可对比的账号用量快照</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel" id="qsHistoryPanel">
+        <h2>历史静态数据曲线
+          <span class="controls">
+            <div class="qs-seg" id="qsModeSeg">
+              <button data-mode="pool" class="active" onclick="setQsMode('pool')">总号池聚合</button>
+              <button data-mode="single" onclick="setQsMode('single')">单号下钻</button>
+              <button data-mode="compare" onclick="setQsMode('compare')">多号对比</button>
+            </div>
+            <select id="qsMetricSel" onchange="setQsMetric(this.value)">
+              <option value="used_percent">已用比例 (%)</option>
+              <option value="remaining_percent">剩余比例 (%)</option>
+              <option value="remaining">剩余额度</option>
+              <option value="used">已用额度</option>
+            </select>
+            <div class="qs-seg" id="qsWinSeg" style="display:none">
+              <button data-win="5h" class="active" onclick="setQsWindow('5h')">5h 窗口</button>
+              <button data-win="weekly" onclick="setQsWindow('weekly')">周窗口 (7d)</button>
+            </div>
+            <div class="qs-seg" id="qsRangeSeg">
+              <button data-range="24h" class="active" onclick="setQsRange('24h')">24h</button>
+              <button data-range="7d" onclick="setQsRange('7d')">7d</button>
+              <button data-range="30d" onclick="setQsRange('30d')">30d</button>
+              <button data-range="all" onclick="setQsRange('all')">全部</button>
+            </div>
+          </span>
+        </h2>
+        <div id="qsAcctPickerRow" style="display:none; margin-bottom:10px;"></div>
+        <div class="qs-hist-wrap" id="qsHistWrap">
+          <canvas id="qsHistChart"></canvas>
+          <div class="empty" id="qsHistEmpty" style="display:none; padding-top:110px;">当前时间范围内暂无历史快照，可先点「立即采集（错峰）」或开启定时统计</div>
+        </div>
+        <div class="hint" id="qsHistNote" style="margin-top:8px;">
+          本页面仅读取 SQLite 历史快照表，不会实时请求上游。
+        </div>
+      </div>
+
+      <div class="panel">
+        <h2>账号用量明细
+          <span class="controls">
+            <input type="text" id="qsSearch" placeholder="搜索账号标签 / ID..." style="width:170px;padding:6px 10px;" oninput="renderQsTable()">
+            <select id="qsHealthFilter" onchange="renderQsTable()">
+              <option value="">全部状态</option>
+              <option value="healthy">健康</option>
+              <option value="warn_ex">预警 / 耗尽</option>
+              <option value="err_un">异常 / 未采集</option>
+            </select>
+            <select id="qsSortSel" onchange="renderQsTable()">
+              <option value="h5_pct_desc">5h 已用% 降序</option>
+              <option value="wk_pct_desc">周已用% 降序</option>
+              <option value="h5_rem_asc">5h 剩余升序</option>
+              <option value="wk_rem_asc">周剩余升序</option>
+              <option value="id_asc">ID 升序</option>
+              <option value="ts_desc">最新采集</option>
+            </select>
+          </span>
+        </h2>
+        <div style="overflow-x:auto;">
+          <table id="qsTable">
+            <colgroup>
+              <col style="width:200px"><col style="width:100px"><col style="width:190px">
+              <col style="width:190px"><col style="width:190px"><col style="width:155px">
+            </colgroup>
+            <thead><tr>
+              <th class="nw">账号</th>
+              <th class="nw">健康状态</th>
+              <th class="nw">5h 用量 / 剩余</th>
+              <th class="nw">周用量 / 剩余</th>
+              <th class="nw">最新存档</th>
+              <th class="nw">操作</th>
+            </tr></thead>
+            <tbody><tr><td colspan="6" class="empty">加载中…</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  },
+
   requests: async () => {
     return `
       <div class="panel page-fill">
@@ -607,6 +830,7 @@ const pages = {
               <option value="context">上下文附件 (Context)</option>
               <option value="bl">版本与指纹 (Protocol / BL)</option>
               <option value="proxy">代理池 (Proxy)</option>
+              <option value="quota_stats">号池用量统计 (Quota Stats)</option>
               <option value="general">其他通用 (General)</option>
             </select>
             <select id="logLevel">
@@ -1115,6 +1339,19 @@ const RT_GROUPS = [
         hint: '开：服务端自报的模型跟请求的不一致时（通常是这个号这一档额度用完、被静默降级），不把降级后的回答当成功返回，而是换下一个号重试；全池都被降级就回 429 insufficient_quota（code: model_downgraded）。流式在吐出第一个字之前就判断。关：照常返回降级后的回答（默认）' },
       { k: 'strict_model_cooldown_min', label: '降级冷却（分钟）', type: 'int', min: 0, max: 10080,
         hint: '严格模型校验开着时，被降级的号在这个模型上歇多久再用。网页端用量按 5 小时窗口算，默认 300；0=不记，每次请求都重新试' },
+    ],
+  },
+  {
+    title: '号池用量定时统计',
+    fields: [
+      { k: 'quota_stats_interval_min', label: '定时间隔（分钟）', type: 'int', min: 5, max: 1440,
+        hint: '多久执行一轮全池用量静态存档采集，默认 60 分钟（最小 5 分钟）' },
+      { k: 'quota_stats_jitter_sec', label: '每号随机偏移窗口（秒）', type: 'int', min: 0, max: 3600,
+        hint: '每轮内按分层随机偏移把各账号请求打散到该时间窗内（0=不偏移，自动不超过定时间隔减 30 秒，默认 120 秒），避免集中请求上游' },
+      { k: 'quota_stats_retention_days', label: '快照保留（天）', type: 'int', min: 1, max: 3650,
+        hint: '过期历史用量快照自动清理，默认 90 天' },
+      { k: 'quota_stats_enabled', label: '开启定时统计', type: 'bool',
+        hint: '开启后按上述间隔与每号随机偏移后台采集各启用账号的 5h / 周用量并写入静态快照表；关闭后立即停止调度与待发偏移请求。保存后热生效，无需重启' },
     ],
   },
   {
@@ -1920,6 +2157,797 @@ function modalForm({ title, desc, fields, submitText = '提交' }) {
   });
 }
 
+// ─── 号池用量统计看板 ──────────────────────────────────────────────────────
+const qsState = {
+  summary: null,
+  history: null,
+  mode: 'pool',       // pool | single | compare
+  range: '24h',       // 24h | 7d | 30d | all
+  metric: 'used_percent', // used_percent | remaining_percent | remaining | used
+  window: '5h',       // 5h | weekly (compare mode)
+  accountId: 0,
+  compareIds: [],
+  compareInit: false,
+};
+
+const QS_PALETTE = [
+  '#0B57D0', '#9B72CB', '#D96570', '#146C2E', '#E37400',
+  '#007B83', '#5E35B1', '#C2185B', '#3949AB', '#546E7A',
+  '#8D6E63', '#2E7D32',
+];
+
+function destroyQuotaCharts() {
+  ['qs5h', 'qsWk', 'qsBar', 'qsHist'].forEach(destroyChart);
+}
+function stopQuotaPoll() {
+  if (window.quotaPollTimer) {
+    clearInterval(window.quotaPollTimer);
+    window.quotaPollTimer = null;
+  }
+}
+
+function fmtCompact(n) {
+  if (n == null || isNaN(n)) return '—';
+  const v = Number(n);
+  if (Math.abs(v) >= 1000000) return (v / 1000000).toFixed(2) + 'M';
+  if (Math.abs(v) >= 10000) return (v / 1000).toFixed(1) + 'k';
+  return Number.isInteger(v) ? v.toLocaleString() : v.toFixed(1);
+}
+
+function fmtResetCountdown(ts, nowSec) {
+  if (!ts || ts <= 0) return '—';
+  const d = ts - (nowSec || Math.floor(Date.now() / 1000));
+  if (d <= 0) return LANG === 'en' ? 'Resetting soon' : '即将重置';
+  const days = Math.floor(d / 86400);
+  const hrs = Math.floor((d % 86400) / 3600);
+  const mins = Math.floor((d % 3600) / 60);
+  if (days > 0) return LANG === 'en' ? `${days}d ${hrs}h` : `${days}天${hrs}小时`;
+  if (hrs > 0) return LANG === 'en' ? `${hrs}h ${mins}m` : `${hrs}小时${mins}分`;
+  return LANG === 'en' ? `${Math.max(1, mins)}m` : `${Math.max(1, mins)}分钟`;
+}
+
+function qsSourceLabel(src) {
+  const m = {
+    scheduled: LANG === 'en' ? 'Scheduled' : '定时采集',
+    manual_batch: LANG === 'en' ? 'Manual batch' : '手动全池',
+    manual_single: LANG === 'en' ? 'Manual single' : '手动单号',
+    api_quota: 'API',
+    strict_model: LANG === 'en' ? 'Strict check' : '降级检测',
+  };
+  return m[src] || src || '—';
+}
+
+function qsTierBadge(tier, tierName) {
+  const cls = tier === 6 ? 'ultra' : tier === -1 ? 'ws' : tier > 1 ? 'paid' : 'free';
+  return `<span class="tier-badge ${cls}">${escapeHtml(tierName || 'Unknown')}</span>`;
+}
+
+function qsHealthBadge(h) {
+  switch (h) {
+    case 'healthy': return `<span class="badge ok">${t('健康')}</span>`;
+    case 'warning': return `<span class="badge warn">${t('预警')}</span>`;
+    case 'exhausted': return `<span class="badge fail">${t('耗尽')}</span>`;
+    case 'workspace': return `<span class="badge warn">Workspace</span>`;
+    case 'error': return `<span class="badge fail">${t('采集失败')}</span>`;
+    default: return `<span class="badge muted">${t('未采集')}</span>`;
+  }
+}
+
+function qsBarClass(pct, isWeekly) {
+  if (pct >= 99) return 'danger';
+  if (pct >= 80) return 'warn';
+  return isWeekly ? 'wk' : 'ok';
+}
+
+async function loadQuotaStatsPage(reloadHistory = true) {
+  if (currentPage !== 'quota_stats') return;
+  try {
+    const sum = await api('api/quota-stats/summary');
+    if (currentPage !== 'quota_stats') return;
+    qsState.summary = sum;
+    renderQsStatusAndKPIs();
+    renderQsGauges();
+    renderQsBarChart();
+    renderQsTable();
+    if (sum.scheduler && sum.scheduler.running) startQuotaPoll();
+    else stopQuotaPoll();
+  } catch (e) {
+    const el = document.getElementById('qsStatusLine');
+    if (el) el.innerHTML = `<span class="badge fail">${escapeHtml(e.message || 'load error')}</span>`;
+  }
+  if (reloadHistory) await loadQsHistory();
+}
+
+function startQuotaPoll() {
+  if (window.quotaPollTimer) return;
+  window.quotaPollTimer = setInterval(async () => {
+    if (currentPage !== 'quota_stats') { stopQuotaPoll(); return; }
+    try {
+      const st = await api('api/quota-stats/status');
+      if (currentPage !== 'quota_stats') return;
+      const sc = st.scheduler || {};
+      if (qsState.summary) {
+        qsState.summary.scheduler = sc;
+        renderQsStatusAndKPIs();
+      }
+      if (!sc.running) {
+        stopQuotaPoll();
+        flash(LANG === 'en' ? 'Quota collection finished' : '用量采集已完成');
+        await loadQuotaStatsPage(true);
+      }
+    } catch (e) {
+      stopQuotaPoll();
+    }
+  }, 1500);
+}
+
+async function triggerQuotaCollect() {
+  const btn = document.getElementById('qsCollectBtn');
+  if (btn) btn.disabled = true;
+  try {
+    const r = await fetch('api/quota-stats/collect', {
+      method: 'POST', credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    const d = await r.json().catch(() => ({}));
+    if (r.status === 409) {
+      flash(LANG === 'en' ? 'Collection is already running' : '采集任务正在进行中');
+      startQuotaPoll();
+      return;
+    }
+    if (!r.ok) {
+      flash((LANG === 'en' ? 'Collect failed: ' : '触发采集失败：') + (d.error || r.status));
+      return;
+    }
+    if (!d.started) {
+      flash(LANG === 'en' ? 'No enabled accounts to collect' : '没有可采集的启用账号');
+      return;
+    }
+    const msg = LANG === 'en'
+      ? `Started collecting ${d.total} accounts (stagger ${d.stagger_window_sec}s)`
+      : `已触发 ${d.total} 个账号错峰采集（偏移窗口 ${d.stagger_window_sec}s）`;
+    flash(msg);
+    if (qsState.summary && d.scheduler) {
+      qsState.summary.scheduler = d.scheduler;
+      renderQsStatusAndKPIs();
+    }
+    startQuotaPoll();
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function collectSingleQuota(id, btn) {
+  const old = btn.textContent;
+  btn.textContent = t('采集中…');
+  btn.disabled = true;
+  try {
+    const r = await fetch('api/quota-stats/collect', {
+      method: 'POST', credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ account_id: id }),
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      flash((LANG === 'en' ? 'Collect failed: ' : '采集失败：') + (d.error || r.status));
+      return;
+    }
+    if (d.ok) flash(LANG === 'en' ? `Account #${id} archived` : `账号 #${id} 已采集并存档`);
+    else flash((LANG === 'en' ? `Account #${id} failed: ` : `账号 #${id} 采集异常：`) + ((d.account && d.account.error) || ''));
+    await loadQuotaStatsPage(true);
+  } finally {
+    btn.textContent = old;
+    btn.disabled = false;
+  }
+}
+
+function renderQsStatusAndKPIs() {
+  const sum = qsState.summary;
+  if (!sum) return;
+  const p = sum.pool || {};
+  const sc = sum.scheduler || {};
+  const nowSec = sum.now || Math.floor(Date.now() / 1000);
+
+  const line = document.getElementById('qsStatusLine');
+  if (line) {
+    const schedBadge = sc.enabled
+      ? `<span class="badge ok">${LANG === 'en' ? 'Auto ON' : '定时开启'}</span>
+         <span class="muted">${LANG === 'en' ? `Every ${sc.interval_min}m · ±${sc.jitter_sec}s jitter` : `每 ${sc.interval_min} 分钟 · 随机偏移 ${sc.jitter_sec}s`}</span>
+         ${sc.next_run_at ? `<span class="muted">· ${LANG === 'en' ? 'Next' : '下次'}: ${fmt.ts(sc.next_run_at)}</span>` : ''}`
+      : `<span class="badge muted">${LANG === 'en' ? 'Auto OFF' : '定时关闭'}</span>
+         <span class="muted">${LANG === 'en' ? 'Enable scheduled collection in Settings' : '可在「设置」中开启定时采集与随机偏移'}</span>`;
+    line.innerHTML = schedBadge;
+  }
+
+  const prog = document.getElementById('qsProgress');
+  const btn = document.getElementById('qsCollectBtn');
+  if (prog) {
+    if (sc.running) {
+      prog.style.display = 'inline-flex';
+      prog.className = 'qs-progress';
+      prog.innerHTML = `<span class="qs-spin"></span>${LANG === 'en' ? `Collecting ${sc.running_done}/${sc.running_total}` : `采集中 ${sc.running_done}/${sc.running_total} (${qsSourceLabel(sc.running_source)})`}`;
+      if (btn) btn.disabled = true;
+    } else {
+      prog.style.display = 'none';
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  const kpi = document.getElementById('qsKpiRow');
+  if (!kpi) return;
+  const h5 = p.h5 || {};
+  const wk = p.weekly || {};
+  const h5Val = h5.accounts > 0 ? `${(h5.used_percent || 0).toFixed(1)}%` : '—';
+  const wkVal = wk.accounts > 0 ? `${(wk.used_percent || 0).toFixed(1)}%` : '—';
+  const h5Sub = h5.accounts > 0
+    ? `${LANG === 'en' ? 'Rem' : '剩'} ${fmtCompact(h5.remaining)} / ${fmtCompact(h5.capacity)} · ${LANG === 'en' ? 'Reset' : '重置'} ${fmtResetCountdown(h5.earliest_reset_at, nowSec)}`
+    : (LANG === 'en' ? 'No snapshot' : '暂无快照');
+  const wkSub = wk.accounts > 0
+    ? `${LANG === 'en' ? 'Rem' : '剩'} ${fmtCompact(wk.remaining)} / ${fmtCompact(wk.capacity)} · ${LANG === 'en' ? 'Reset' : '重置'} ${fmtResetCountdown(wk.earliest_reset_at, nowSec)}`
+    : (LANG === 'en' ? 'No snapshot' : '暂无快照');
+  const healthSub = LANG === 'en'
+    ? `OK ${p.healthy_accounts || 0} · Warn ${p.warning_accounts || 0} · Out ${p.exhausted_accounts || 0} · Err ${(p.error_accounts || 0) + (p.workspace_accounts || 0)}`
+    : `健康 ${p.healthy_accounts || 0} · 预警 ${p.warning_accounts || 0} · 耗尽 ${p.exhausted_accounts || 0} · 异常 ${(p.error_accounts || 0) + (p.workspace_accounts || 0)}`;
+  const lastSub = p.latest_ts
+    ? `${qsSourceLabel(p.latest_source)} · ${LANG === 'en' ? 'Retain' : '保留'} ${sc.retention_days || 90}d`
+    : (LANG === 'en' ? 'Click Collect to archive' : '点「立即采集」写入首条存档');
+  const schedVal = sc.enabled ? (LANG === 'en' ? `${sc.interval_min}m` : `${sc.interval_min} 分钟`) : (LANG === 'en' ? 'Off' : '已关闭');
+  const schedSub = sc.last_run_at
+    ? `${LANG === 'en' ? 'Last' : '上次'} ${fmtResetCountdown(nowSec, sc.last_run_at) === '即将重置' ? (LANG === 'en' ? 'just now' : '刚刚') : fmt.ts(sc.last_run_at)}`
+    : (LANG === 'en' ? 'No run yet' : '尚未执行');
+
+  kpi.innerHTML = `
+    <div class="kpi qs-kpi">
+      <div class="label">${LANG === 'en' ? 'Pool 5h Used' : '总号池 5h 水位'}</div>
+      <div class="value">${h5Val}</div>
+      <div class="qs-bar"><i class="${qsBarClass(h5.used_percent || 0, false)}" style="width:${Math.min(100, h5.used_percent || 0)}%"></i></div>
+      <div class="sub">${escapeHtml(h5Sub)}</div>
+    </div>
+    <div class="kpi qs-kpi">
+      <div class="label">${LANG === 'en' ? 'Pool Weekly Used' : '总号池周水位'}</div>
+      <div class="value">${wkVal}</div>
+      <div class="qs-bar"><i class="${qsBarClass(wk.used_percent || 0, true)}" style="width:${Math.min(100, wk.used_percent || 0)}%"></i></div>
+      <div class="sub">${escapeHtml(wkSub)}</div>
+    </div>
+    <div class="kpi qs-kpi">
+      <div class="label">${LANG === 'en' ? 'Coverage / Health' : '账号覆盖 / 健康'}</div>
+      <div class="value">${p.covered_accounts || 0} / ${p.enabled_accounts || 0}</div>
+      <div class="sub">${escapeHtml(healthSub)}</div>
+    </div>
+    <div class="kpi qs-kpi">
+      <div class="label">${LANG === 'en' ? 'Latest Archive' : '最新静态存档'}</div>
+      <div class="value" style="font-size:17px;padding-top:6px;">${p.latest_ts ? fmt.ts(p.latest_ts) : '—'}</div>
+      <div class="sub">${escapeHtml(lastSub)}</div>
+    </div>
+    <div class="kpi qs-kpi">
+      <div class="label">${LANG === 'en' ? 'Scheduler' : '定时任务状态'}</div>
+      <div class="value" style="font-size:21px;padding-top:2px;">${escapeHtml(schedVal)}</div>
+      <div class="sub">${escapeHtml(schedSub)}</div>
+    </div>
+  `;
+}
+
+function renderQsGauges() {
+  destroyChart('qs5h');
+  destroyChart('qsWk');
+  const sum = qsState.summary;
+  if (!sum) return;
+  const p = sum.pool || {};
+  const nowSec = sum.now || Math.floor(Date.now() / 1000);
+
+  const drawGauge = (canvasId, chartKey, pctId, metaId, w, color) => {
+    const cv = document.getElementById(canvasId);
+    const pctEl = document.getElementById(pctId);
+    const metaEl = document.getElementById(metaId);
+    if (!cv || !pctEl || !metaEl) return;
+    const has = w && w.accounts > 0;
+    const usedPct = has ? Math.min(100, Math.max(0, w.used_percent || 0)) : 0;
+    const remPct = Math.max(0, 100 - usedPct);
+    const activeColor = usedPct >= 99 ? '#B3261E' : usedPct >= 80 ? '#E37400' : color;
+    pctEl.textContent = has ? `${usedPct.toFixed(1)}%` : '—';
+    metaEl.innerHTML = has
+      ? `<div><b>${fmtCompact(w.remaining)}</b> ${LANG === 'en' ? 'left' : '剩余'} / ${fmtCompact(w.capacity)}</div>
+         <div class="muted">${LANG === 'en' ? 'Used' : '已用'} ${fmtCompact(w.used)} · ${w.accounts} ${LANG === 'en' ? 'accts' : '号'}</div>
+         <div class="muted">${LANG === 'en' ? 'Earliest reset' : '最早重置'}: ${fmtResetCountdown(w.earliest_reset_at, nowSec)}</div>`
+      : `<span class="muted">${LANG === 'en' ? 'No archived data' : '暂无静态快照'}</span>`;
+    charts[chartKey] = new Chart(cv, {
+      type: 'doughnut',
+      data: {
+        labels: [LANG === 'en' ? 'Used' : '已用', LANG === 'en' ? 'Remaining' : '剩余'],
+        datasets: [{
+          data: has ? [usedPct, remPct] : [0, 100],
+          backgroundColor: [has ? activeColor : '#E2E8F1', '#E2E8F1'],
+          borderWidth: 0,
+          hoverOffset: has ? 4 : 0,
+        }],
+      },
+      options: {
+        responsive: true, maintainAspectRatio: false,
+        cutout: '76%',
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            enabled: has,
+            callbacks: {
+              label: (ctx) => `${ctx.label}: ${ctx.parsed.toFixed(2)}%`,
+            },
+          },
+        },
+      },
+    });
+  };
+
+  drawGauge('qsGauge5h', 'qs5h', 'qsGauge5hPct', 'qsGauge5hMeta', p.h5, '#4285F4');
+  drawGauge('qsGaugeWk', 'qsWk', 'qsGaugeWkPct', 'qsGaugeWkMeta', p.weekly, '#9B72CB');
+
+  const credBox = document.getElementById('qsCreditsBox');
+  if (credBox) {
+    const c = p.credits || {};
+    credBox.innerHTML = c.accounts > 0
+      ? `<div class="qs-credits-pill">
+           <span>${LANG === 'en' ? 'Extra Usage AI Credits (Balance)' : '额外用量 AI 积分余额（Free 桶）'}</span>
+           <b>${fmtCompact(c.remaining)} (${c.accounts} ${LANG === 'en' ? 'accts' : '号'})</b>
+         </div>`
+      : '';
+  }
+}
+
+function renderQsBarChart() {
+  destroyChart('qsBar');
+  const cv = document.getElementById('qsBarChart');
+  const wrap = document.getElementById('qsBarWrap');
+  const empty = document.getElementById('qsBarEmpty');
+  if (!cv || !wrap || !empty || !qsState.summary) return;
+  const rows = (qsState.summary.accounts || []).filter(a => a.ok && (a.h5 || a.weekly));
+  if (!rows.length) {
+    wrap.style.display = 'none';
+    empty.style.display = 'block';
+    return;
+  }
+  wrap.style.display = 'block';
+  empty.style.display = 'none';
+  const height = Math.max(240, rows.length * 44 + 48);
+  wrap.style.height = height + 'px';
+
+  const labels = rows.map(a => `#${a.account_id} ${a.label}`);
+  const h5Data = rows.map(a => a.h5 ? a.h5.used_percent : 0);
+  const wkData = rows.map(a => a.weekly ? a.weekly.used_percent : 0);
+
+  charts.qsBar = new Chart(cv, {
+    type: 'bar',
+    data: {
+      labels,
+      datasets: [
+        {
+          label: LANG === 'en' ? '5h Used %' : '5h 已用%',
+          data: h5Data,
+          backgroundColor: '#4285F4',
+          borderRadius: 6,
+          barPercentage: 0.78,
+          categoryPercentage: 0.72,
+        },
+        {
+          label: LANG === 'en' ? 'Weekly Used %' : '周已用%',
+          data: wkData,
+          backgroundColor: '#9B72CB',
+          borderRadius: 6,
+          barPercentage: 0.78,
+          categoryPercentage: 0.72,
+        },
+      ],
+    },
+    options: {
+      indexAxis: 'y',
+      responsive: true, maintainAspectRatio: false,
+      onClick: (_evt, els) => {
+        if (!els || !els.length) return;
+        const idx = els[0].index;
+        const acct = rows[idx];
+        if (acct) drillDownAccount(acct.account_id);
+      },
+      plugins: {
+        legend: {
+          align: 'end',
+          labels: { color: '#5F6368', usePointStyle: true, pointStyle: 'circle', boxWidth: 8, boxHeight: 8, font: { size: 12 } },
+        },
+        tooltip: {
+          backgroundColor: '#1F1F1F', padding: 10, cornerRadius: 8,
+          callbacks: {
+            label: (ctx) => {
+              const a = rows[ctx.dataIndex];
+              const w = ctx.datasetIndex === 0 ? a.h5 : a.weekly;
+              if (!w) return `${ctx.dataset.label}: —`;
+              return `${ctx.dataset.label}: ${w.used_percent.toFixed(1)}% (${LANG === 'en' ? 'rem' : '剩'} ${fmtCompact(w.remaining)} / ${fmtCompact(w.capacity)})`;
+            },
+          },
+        },
+      },
+      scales: {
+        x: { min: 0, max: 100, ticks: { color: '#5F6368', font: { size: 11 }, callback: v => v + '%' }, grid: { color: '#EDF1F7' }, border: { display: false } },
+        y: { ticks: { color: '#3C4043', font: { size: 12 } }, grid: { display: false }, border: { color: '#E8ECF1' } },
+      },
+    },
+  });
+}
+
+async function loadQsHistory() {
+  if (currentPage !== 'quota_stats') return;
+  const params = new URLSearchParams({ range: qsState.range });
+  if (qsState.mode === 'single') {
+    if (qsState.accountId > 0) params.set('account_id', String(qsState.accountId));
+  } else if (qsState.mode === 'compare' && qsState.compareIds.length > 0) {
+    params.set('account_ids', qsState.compareIds.join(','));
+  }
+
+  let data;
+  try {
+    data = await api('api/quota-stats/history?' + params.toString());
+  } catch (e) {
+    return;
+  }
+  if (currentPage !== 'quota_stats') return;
+  const avail = data.available_accounts || [];
+
+  // Default account selection when switching into single/compare mode.
+  if (qsState.mode === 'single' && !qsState.accountId && avail.length > 0) {
+    qsState.accountId = avail[0].account_id;
+    return loadQsHistory();
+  }
+  if (qsState.mode === 'compare' && !qsState.compareInit && avail.length > 0) {
+    qsState.compareInit = true;
+    qsState.compareIds = avail.slice(0, Math.min(5, avail.length)).map(a => a.account_id);
+    return loadQsHistory();
+  }
+
+  qsState.history = data;
+  syncQsControlsUI();
+  renderQsHistoryChart();
+}
+
+function syncQsControlsUI() {
+  document.querySelectorAll('#qsModeSeg button').forEach(b => b.classList.toggle('active', b.dataset.mode === qsState.mode));
+  document.querySelectorAll('#qsRangeSeg button').forEach(b => b.classList.toggle('active', b.dataset.range === qsState.range));
+  document.querySelectorAll('#qsWinSeg button').forEach(b => b.classList.toggle('active', b.dataset.win === qsState.window));
+  const winSeg = document.getElementById('qsWinSeg');
+  if (winSeg) winSeg.style.display = qsState.mode === 'compare' ? 'inline-flex' : 'none';
+  const metricSel = document.getElementById('qsMetricSel');
+  if (metricSel) metricSel.value = qsState.metric;
+
+  const picker = document.getElementById('qsAcctPickerRow');
+  if (!picker) return;
+  const avail = (qsState.history && qsState.history.available_accounts) || [];
+  if (qsState.mode === 'single') {
+    picker.style.display = 'flex';
+    picker.style.gap = '10px';
+    picker.style.alignItems = 'center';
+    picker.innerHTML = avail.length
+      ? `<span class="muted" style="font-size:12.5px;">${LANG === 'en' ? 'Account' : '选择账号'}</span>
+         <select id="qsSingleAcctSel" onchange="setQsSingleAccount(parseInt(this.value,10))">
+           ${avail.map(a => `<option value="${a.account_id}" ${a.account_id === qsState.accountId ? 'selected' : ''}>#${a.account_id} ${escapeHtml(a.label)} (${escapeHtml(a.tier_name)}, ${a.snapshot_count})</option>`).join('')}
+         </select>`
+      : `<span class="muted" style="font-size:12.5px;">${LANG === 'en' ? 'No accounts available' : '暂无可选账号'}</span>`;
+  } else if (qsState.mode === 'compare') {
+    picker.style.display = 'block';
+    picker.innerHTML = avail.length
+      ? `<div class="qs-chips">${avail.map((a, i) => {
+          const on = qsState.compareIds.includes(a.account_id);
+          const color = QS_PALETTE[i % QS_PALETTE.length];
+          return `<button class="qs-chip${on ? ' active' : ''}" onclick="toggleQsCompareAccount(${a.account_id})">
+            <span class="sw" style="background:${color}"></span>#${a.account_id} ${escapeHtml(a.label)}
+          </button>`;
+        }).join('')}</div>`
+      : `<span class="muted" style="font-size:12.5px;">${LANG === 'en' ? 'No accounts available' : '暂无可选账号'}</span>`;
+  } else {
+    picker.style.display = 'none';
+    picker.innerHTML = '';
+  }
+}
+
+function setQsMode(mode) {
+  qsState.mode = mode;
+  loadQsHistory();
+}
+function setQsRange(rng) {
+  qsState.range = rng;
+  loadQsHistory();
+}
+function setQsMetric(m) {
+  qsState.metric = m;
+  renderQsHistoryChart();
+}
+function setQsWindow(w) {
+  qsState.window = w;
+  syncQsControlsUI();
+  renderQsHistoryChart();
+}
+function setQsSingleAccount(id) {
+  qsState.accountId = id;
+  loadQsHistory();
+}
+function toggleQsCompareAccount(id) {
+  const idx = qsState.compareIds.indexOf(id);
+  if (idx >= 0) {
+    if (qsState.compareIds.length === 1) return;
+    qsState.compareIds.splice(idx, 1);
+  } else {
+    if (qsState.compareIds.length >= 12) {
+      flash(LANG === 'en' ? 'Up to 12 accounts in compare mode' : '最多同时对比 12 个账号');
+      return;
+    }
+    qsState.compareIds.push(id);
+  }
+  loadQsHistory();
+}
+function drillDownAccount(id) {
+  qsState.mode = 'single';
+  qsState.accountId = id;
+  loadQsHistory();
+  const panel = document.getElementById('qsHistoryPanel');
+  if (panel) panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+function qsFormatAxisVal(v, isPct) {
+  return isPct ? v + '%' : fmtCompact(v);
+}
+
+function renderQsHistoryChart() {
+  destroyChart('qsHist');
+  const cv = document.getElementById('qsHistChart');
+  const empty = document.getElementById('qsHistEmpty');
+  if (!cv || !empty || !qsState.history) return;
+  const data = qsState.history;
+  const metric = qsState.metric;
+  const isPct = metric === 'used_percent' || metric === 'remaining_percent';
+
+  const getVal = (w) => (w ? w[metric] : null);
+  const g = cv.getContext('2d');
+  const gradBlue = g.createLinearGradient(0, 0, 0, 300);
+  gradBlue.addColorStop(0, 'rgba(66,133,244,.20)');
+  gradBlue.addColorStop(1, 'rgba(66,133,244,0)');
+  const gradPurple = g.createLinearGradient(0, 0, 0, 300);
+  gradPurple.addColorStop(0, 'rgba(155,114,203,.16)');
+  gradPurple.addColorStop(1, 'rgba(155,114,203,0)');
+
+  if (data.mode === 'compare') {
+    const groups = data.account_series || [];
+    const tsSet = new Set();
+    groups.forEach(s => (s.points || []).forEach(pt => tsSet.add(pt.ts)));
+    const allTS = [...tsSet].sort((a, b) => a - b);
+    if (!allTS.length) {
+      cv.style.display = 'none';
+      empty.style.display = 'block';
+      return;
+    }
+    cv.style.display = 'block';
+    empty.style.display = 'none';
+    const labels = allTS.map(ts => fmt.ts(ts));
+    const winKey = qsState.window;
+    const avail = data.available_accounts || [];
+    const colorMap = {};
+    avail.forEach((a, i) => { colorMap[a.account_id] = QS_PALETTE[i % QS_PALETTE.length]; });
+
+    const datasets = groups.map((s, idx) => {
+      const byTS = {};
+      (s.points || []).forEach(pt => { byTS[pt.ts] = pt; });
+      const c = colorMap[s.account_id] || QS_PALETTE[idx % QS_PALETTE.length];
+      return {
+        label: `#${s.account_id} ${s.label}`,
+        data: allTS.map(ts => byTS[ts] ? getVal(byTS[ts][winKey]) : null),
+        rawPts: allTS.map(ts => byTS[ts] || null),
+        borderColor: c,
+        backgroundColor: c,
+        fill: false,
+        spanGaps: true,
+        tension: 0.25,
+        borderWidth: 2,
+        pointRadius: allTS.length <= 24 ? 3 : 0,
+        pointHoverRadius: 5,
+      };
+    });
+
+    charts.qsHist = new Chart(cv, {
+      type: 'line',
+      data: { labels, datasets },
+      options: {
+        responsive: true, maintainAspectRatio: false,
+        interaction: { mode: 'index', intersect: false },
+        plugins: {
+          legend: { align: 'end', labels: { color: '#5F6368', usePointStyle: true, pointStyle: 'circle', boxWidth: 8, boxHeight: 8, font: { size: 12 } } },
+          tooltip: {
+            backgroundColor: '#1F1F1F', padding: 10, cornerRadius: 8,
+            callbacks: {
+              label: (ctx) => {
+                const pt = ctx.dataset.rawPts[ctx.dataIndex];
+                const w = pt && pt[winKey];
+                if (!w) return `${ctx.dataset.label}: —`;
+                return `${ctx.dataset.label}: ${qsFormatAxisVal(ctx.parsed.y, isPct)} (${LANG === 'en' ? 'rem' : '剩'} ${fmtCompact(w.remaining)}/${fmtCompact(w.capacity)}, ${w.used_percent.toFixed(1)}%)`;
+              },
+            },
+          },
+        },
+        scales: {
+          x: { ticks: { color: '#5F6368', maxRotation: 0, autoSkipPadding: 24, font: { size: 11 } }, grid: { display: false }, border: { color: '#E8ECF1' } },
+          y: {
+            beginAtZero: true,
+            max: isPct ? 100 : undefined,
+            ticks: { color: '#5F6368', font: { size: 11 }, callback: v => qsFormatAxisVal(v, isPct) },
+            grid: { color: '#EDF1F7' }, border: { display: false },
+          },
+        },
+      },
+    });
+    return;
+  }
+
+  const pts = data.series || [];
+  if (!pts.length) {
+    cv.style.display = 'none';
+    empty.style.display = 'block';
+    return;
+  }
+  cv.style.display = 'block';
+  empty.style.display = 'none';
+  const labels = pts.map(p => fmt.ts(p.ts));
+
+  const scales = {
+    x: { ticks: { color: '#5F6368', maxRotation: 0, autoSkipPadding: 24, font: { size: 11 } }, grid: { display: false }, border: { color: '#E8ECF1' } },
+    y: {
+      type: 'linear', position: 'left', beginAtZero: true,
+      max: isPct ? 100 : undefined,
+      ticks: { color: '#0B57D0', font: { size: 11 }, callback: v => qsFormatAxisVal(v, isPct) },
+      grid: { color: '#EDF1F7' }, border: { display: false },
+    },
+  };
+  if (!isPct) {
+    scales.y1 = {
+      type: 'linear', position: 'right', beginAtZero: true,
+      ticks: { color: '#9B72CB', font: { size: 11 }, callback: v => fmtCompact(v) },
+      grid: { drawOnChartArea: false }, border: { display: false },
+    };
+  }
+
+  charts.qsHist = new Chart(cv, {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [
+        {
+          label: LANG === 'en' ? '5h Window' : '5h 窗口',
+          data: pts.map(p => getVal(p.h5)),
+          yAxisID: 'y',
+          borderColor: '#0B57D0',
+          backgroundColor: gradBlue,
+          fill: true,
+          spanGaps: true,
+          tension: 0.28,
+          borderWidth: 2,
+          pointRadius: pts.length <= 24 ? 3 : 0,
+          pointHoverRadius: 5,
+          pointBackgroundColor: '#0B57D0',
+        },
+        {
+          label: LANG === 'en' ? 'Weekly Window' : '周窗口 (7d)',
+          data: pts.map(p => getVal(p.weekly)),
+          yAxisID: isPct ? 'y' : 'y1',
+          borderColor: '#9B72CB',
+          backgroundColor: gradPurple,
+          fill: true,
+          spanGaps: true,
+          tension: 0.28,
+          borderWidth: 2,
+          borderDash: isPct ? [] : [5, 4],
+          pointRadius: pts.length <= 24 ? 3 : 0,
+          pointHoverRadius: 5,
+          pointBackgroundColor: '#9B72CB',
+        },
+      ],
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: { align: 'end', labels: { color: '#5F6368', usePointStyle: true, pointStyle: 'circle', boxWidth: 8, boxHeight: 8, font: { size: 12 } } },
+        tooltip: {
+          backgroundColor: '#1F1F1F', padding: 10, cornerRadius: 8,
+          callbacks: {
+            afterTitle: (items) => {
+              if (!items.length) return '';
+              const pt = pts[items[0].dataIndex];
+              if (!pt) return '';
+              const extra = [qsSourceLabel(pt.source)];
+              if (data.mode === 'pool') {
+                extra.push(LANG === 'en' ? `${pt.account_count} accts` : `覆盖 ${pt.account_count} 号`);
+                if (pt.error_count) extra.push(LANG === 'en' ? `${pt.error_count} err` : `失败 ${pt.error_count}`);
+              }
+              return extra.join(' · ');
+            },
+            label: (ctx) => {
+              const pt = pts[ctx.dataIndex];
+              const w = ctx.datasetIndex === 0 ? pt.h5 : pt.weekly;
+              if (!w) return `${ctx.dataset.label}: —`;
+              return `${ctx.dataset.label}: ${qsFormatAxisVal(ctx.parsed.y, isPct)} (${LANG === 'en' ? 'rem' : '剩'} ${fmtCompact(w.remaining)}/${fmtCompact(w.capacity)}, ${w.used_percent.toFixed(1)}%)`;
+            },
+          },
+        },
+      },
+      scales,
+    },
+  });
+}
+
+function renderQsTable() {
+  const tbody = document.querySelector('#qsTable tbody');
+  if (!tbody || !qsState.summary) return;
+  const nowSec = qsState.summary.now || Math.floor(Date.now() / 1000);
+  const q = (document.getElementById('qsSearch')?.value || '').trim().toLowerCase();
+  const hf = document.getElementById('qsHealthFilter')?.value || '';
+  const sortKey = document.getElementById('qsSortSel')?.value || 'h5_pct_desc';
+
+  let rows = (qsState.summary.accounts || []).slice();
+  if (q) {
+    rows = rows.filter(a => String(a.account_id).includes(q) || (a.label || '').toLowerCase().includes(q));
+  }
+  if (hf === 'healthy') rows = rows.filter(a => a.health === 'healthy');
+  else if (hf === 'warn_ex') rows = rows.filter(a => a.health === 'warning' || a.health === 'exhausted');
+  else if (hf === 'err_un') rows = rows.filter(a => a.health === 'error' || a.health === 'workspace' || a.health === 'uncollected');
+
+  const h5Pct = a => a.h5 ? a.h5.used_percent : -1;
+  const wkPct = a => a.weekly ? a.weekly.used_percent : -1;
+  const h5Rem = a => a.h5 ? a.h5.remaining : Number.MAX_SAFE_INTEGER;
+  const wkRem = a => a.weekly ? a.weekly.remaining : Number.MAX_SAFE_INTEGER;
+  rows.sort((a, b) => {
+    switch (sortKey) {
+      case 'wk_pct_desc': return wkPct(b) - wkPct(a) || a.account_id - b.account_id;
+      case 'h5_rem_asc': return h5Rem(a) - h5Rem(b) || a.account_id - b.account_id;
+      case 'wk_rem_asc': return wkRem(a) - wkRem(b) || a.account_id - b.account_id;
+      case 'id_asc': return a.account_id - b.account_id;
+      case 'ts_desc': return (b.snapshot_ts || 0) - (a.snapshot_ts || 0) || a.account_id - b.account_id;
+      default: return h5Pct(b) - h5Pct(a) || a.account_id - b.account_id;
+    }
+  });
+
+  const winCell = (w, isWk) => {
+    if (!w) return '<span class="muted">—</span>';
+    const pct = Math.min(100, Math.max(0, w.used_percent || 0));
+    return `
+      <div class="qs-cell-main">
+        <span><b>${pct.toFixed(1)}%</b></span>
+        <span class="muted">${fmtCompact(w.remaining)} / ${fmtCompact(w.capacity)}</span>
+      </div>
+      <div class="qs-bar mini"><i class="${qsBarClass(pct, isWk)}" style="width:${pct}%"></i></div>
+      <div class="qs-cell-sub">${LANG === 'en' ? 'Reset' : '重置'} ${fmtResetCountdown(w.resets_at, nowSec)}</div>
+    `;
+  };
+
+  tbody.innerHTML = rows.map(a => `
+    <tr>
+      <td>
+        <div class="truncate" title="${escapeHtml(a.label || '')}">
+          <span class="muted">#${a.account_id}</span> <b>${escapeHtml(a.label || '')}</b>
+          ${a.authuser > 0 ? `<span class="badge muted">/u/${a.authuser}</span>` : ''}
+          ${qsTierBadge(a.tier, a.tier_name)}
+        </div>
+        ${a.credits ? `<div class="qs-cell-sub">${LANG === 'en' ? 'Credits' : '积分'}: ${fmtCompact(a.credits.remaining)}</div>` : ''}
+      </td>
+      <td class="nw">${qsHealthBadge(a.health)}</td>
+      <td>${winCell(a.h5, false)}</td>
+      <td>${winCell(a.weekly, true)}</td>
+      <td>
+        ${a.has_snapshot ? `<div style="font-size:12px;">${fmt.ts(a.snapshot_ts)}</div>
+          <div class="qs-cell-sub">${escapeHtml(qsSourceLabel(a.source))}</div>` : '<span class="muted">—</span>'}
+        ${a.error ? `<div class="pre clamp2" style="color:var(--fail);margin-top:3px;font-size:11px;" title="${escapeHtml(a.error)}">${escapeHtml(a.error)}</div>` : ''}
+      </td>
+      <td class="nw">
+        <span class="actions">
+          <button class="btn muted" onclick="drillDownAccount(${a.account_id})">${LANG === 'en' ? 'Curve' : '看曲线'}</button>
+          <button class="btn muted" onclick="collectSingleQuota(${a.account_id}, this)">${LANG === 'en' ? 'Collect' : '采集'}</button>
+        </span>
+      </td>
+    </tr>
+  `).join('') || `<tr><td colspan="6" class="empty">${t('暂无匹配账号')}</td></tr>`;
+}
+
 // ─── Routing / shell ────────────────────────────────────────────────────────
 
 let currentPage = null;
@@ -1930,6 +2958,10 @@ let pageSeq = 0;
 async function switchPage(name, force = false) {
   if (!force && name === currentPage) return;
   const seq = ++pageSeq;
+  if (currentPage === 'quota_stats' && name !== 'quota_stats') {
+    stopQuotaPoll();
+    destroyQuotaCharts();
+  }
   currentPage = name;
 
   document.querySelectorAll('nav button').forEach(b =>
@@ -1959,6 +2991,9 @@ async function switchPage(name, force = false) {
     await loadChart('24h');
     document.getElementById('rangeSel').onchange = (e) => loadChart(e.target.value);
     await populateTestProxies();
+  }
+  if (name === 'quota_stats') {
+    await loadQuotaStatsPage(true);
   }
   if (name === 'requests') {
     reqOffset = 0;
@@ -2101,6 +3136,7 @@ function refreshPage() { return switchPage(currentPage, true); }
 // 侧栏图标（Material Symbols 风格的简化路径，内联避免外部依赖）
 const ICONS = {
   dashboard: '<path d="M3 13h8V3H3v10zm0 8h8v-6H3v6zm10 0h8V11h-8v10zm0-18v6h8V3h-8z"/>',
+  quota_stats: '<path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zM9 17H7v-7h2v7zm4 0h-2V7h2v10zm4 0h-2v-4h2v4z"/>',
   requests: '<path d="M7 5h14v2H7V5zm0 6h14v2H7v-2zm0 6h14v2H7v-2zM3 4.5a1.5 1.5 0 113 0 1.5 1.5 0 01-3 0zm0 6a1.5 1.5 0 113 0 1.5 1.5 0 01-3 0zm0 6a1.5 1.5 0 113 0 1.5 1.5 0 01-3 0z"/>',
   logs: '<path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-5 14H7v-2h7v2zm3-4H7v-2h10v2zm0-4H7V7h10v2z"/>',
   proxies: '<path d="M12 2a2.5 2.5 0 011 4.79V9h4a2 2 0 012 2v1.21a2.5 2.5 0 11-2 0V11h-4v1.21a2.5 2.5 0 11-2 0V11H7v1.21a2.5 2.5 0 11-2 0V11a2 2 0 012-2h4V6.79A2.5 2.5 0 0112 2z"/>',
@@ -2114,6 +3150,7 @@ const ICONS = {
 };
 const NAV = [
   ['dashboard', '概览'],
+  ['quota_stats', '号池用量'],
   ['requests', '请求记录'],
   ['logs', '系统日志'],
   ['proxies', '代理池'],
@@ -2122,7 +3159,7 @@ const NAV = [
   ['about', '关于'],
 ];
 const PAGE_TITLES = {
-  dashboard: '概览', requests: '请求记录', logs: '系统日志', proxies: '代理池', cookies: 'Cookie 池', settings: '设置',
+  dashboard: '概览', quota_stats: '号池用量', requests: '请求记录', logs: '系统日志', proxies: '代理池', cookies: 'Cookie 池', settings: '设置',
   about: '关于',
 };
 
@@ -2723,7 +3760,73 @@ const I18N_EN = {
   '缓存率系数 (0.0-1.0)': 'Cache reporting ratio (0.0-1.0)',
   '缓存命中后，向客户端上报的命中 token 数的比例。例如设 0.5 上报值减半。0=关闭上报。需「缓存上报开关」开启。默认 1.0':
     'Ratio of cached tokens reported to the client after a cache hit. E.g., 0.5 reports half the actual cached tokens. 0=disable reporting. Requires "Cache reporting" enabled. Default 1.0',
-
+  '匿名优先': 'Anonymous first',
+  '号池用量': 'Pool Usage',
+  '号池用量统计 (Quota Stats)': 'Pool Usage Stats (Quota Stats)',
+  '号池用量定时统计': 'Scheduled pool usage collection',
+  '定时间隔（分钟）': 'Interval (minutes)',
+  '多久执行一轮全池用量静态存档采集，默认 60 分钟（最小 5 分钟）':
+    'How often to run a full-pool static quota archive sweep. Default 60 min (min 5 min)',
+  '每号随机偏移窗口（秒）': 'Per-account random jitter (s)',
+  '每轮内按分层随机偏移把各账号请求打散到该时间窗内（0=不偏移，自动不超过定时间隔减 30 秒，默认 120 秒），避免集中请求上游':
+    'Spreads account quota requests across this window using stratified random offsets (0 = none, capped at interval minus 30s, default 120s) to avoid bursting upstream',
+  '快照保留（天）': 'Snapshot retention (days)',
+  '过期历史用量快照自动清理，默认 90 天':
+    'Automatically purges historical quota snapshots older than this. Default 90 days',
+  '开启定时统计': 'Enable scheduled collection',
+  '开启后按上述间隔与每号随机偏移后台采集各启用账号的 5h / 周用量并写入静态快照表；关闭后立即停止调度与待发偏移请求。保存后热生效，无需重启':
+    'Periodically fetches 5h and weekly usage for enabled accounts with per-account random offsets and archives them to SQLite. Turning off cancels pending staggered waits immediately. Hot-reloads without restart',
+  '立即采集（错峰）': 'Collect now (staggered)',
+  '刷新视图': 'Refresh view',
+  '定时设置': 'Schedule settings',
+  '总号池 5h 水位': 'Pool 5h Usage',
+  '总号池周水位': 'Pool Weekly Usage',
+  '账号覆盖 / 健康': 'Coverage / Health',
+  '最新静态存档': 'Latest Archive',
+  '定时任务状态': 'Scheduler Status',
+  '总号池 5h & 周水位总览': 'Pool 5h & Weekly Overview',
+  '5h 已用': '5h Used',
+  '周已用': 'Weekly Used',
+  '暂无静态快照': 'No archived snapshot',
+  '各账号 5h vs 周对比': 'Per-account 5h vs Weekly',
+  '点击柱条可下钻单号曲线': 'Click a bar to drill down',
+  '暂无可对比的账号用量快照': 'No account snapshots to compare yet',
+  '历史静态数据曲线': 'Historical Usage Curves',
+  '总号池聚合': 'Pool aggregate',
+  '单号下钻': 'Single account',
+  '多号对比': 'Compare accounts',
+  '已用比例 (%)': 'Used ratio (%)',
+  '剩余比例 (%)': 'Remaining ratio (%)',
+  '剩余额度': 'Remaining quota',
+  '已用额度': 'Used quota',
+  '5h 窗口': '5h window',
+  '周窗口 (7d)': 'Weekly window (7d)',
+  '当前时间范围内暂无历史快照，可先点「立即采集（错峰）」或开启定时统计':
+    'No snapshots in this range yet. Click "Collect now (staggered)" or enable scheduled collection.',
+  '本页面仅读取 SQLite 历史快照表，不会实时请求上游。':
+    'This dashboard reads archived SQLite snapshots only and never queries upstream on page load.',
+  '账号用量明细': 'Per-account Usage Details',
+  '搜索账号标签 / ID...': 'Search account label / ID...',
+  '全部状态': 'All health',
+  '健康': 'Healthy',
+  '预警': 'Warning',
+  '耗尽': 'Exhausted',
+  '采集失败': 'Error',
+  '未采集': 'Uncollected',
+  '预警 / 耗尽': 'Warning / Exhausted',
+  '异常 / 未采集': 'Error / Uncollected',
+  '5h 已用% 降序': '5h used% (desc)',
+  '周已用% 降序': 'Weekly used% (desc)',
+  '5h 剩余升序': '5h remaining (asc)',
+  '周剩余升序': 'Weekly remaining (asc)',
+  'ID 升序': 'ID (asc)',
+  '最新采集': 'Latest snapshot',
+  '健康状态': 'Health',
+  '5h 用量 / 剩余': '5h Used / Left',
+  '周用量 / 剩余': 'Weekly Used / Left',
+  '最新存档': 'Latest Archive',
+  '采集中…': 'Collecting…',
+  '暂无匹配账号': 'No matching accounts',
   '这次请求不需要登录态能力时（纯文本、非思考、无工具、不带图）走匿名、不占用 cookie 账号，省账号额度；用到 4 Hydrogen / 4 Carbon / 扩展思考 / 生图 / 传文件这些才挑号。关掉则只要池里有号就一律用号（默认关）':
     'Routes requests that do not require account capabilities (plain text, non-thinking, no tools, no images) anonymously to save cookie account quota. Picks an account only when using 4 Hydrogen, 4 Carbon, extended thinking, image gen, or file uploads. When off, always uses an account if any are in the pool (default off)',
   'Firefox 指纹（实验）': 'Firefox fingerprint (experimental)',
@@ -3127,6 +4230,13 @@ function toggleLang() {
   if (currentPage === 'dashboard') {
     const range = document.getElementById('rangeSel')?.value || '24h';
     loadChart(range);
+  }
+  if (currentPage === 'quota_stats' && qsState.summary) {
+    renderQsStatusAndKPIs();
+    renderQsGauges();
+    renderQsBarChart();
+    renderQsHistoryChart();
+    renderQsTable();
   }
 }
 

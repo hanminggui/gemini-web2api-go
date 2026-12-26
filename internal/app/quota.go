@@ -166,16 +166,18 @@ func quotaFor(a CookieAccount, now time.Time) accountQuotaView {
 
 func handleAdminQuota(w http.ResponseWriter, r *http.Request) {
 	now := time.Now()
+	batchID := now.UnixMilli()
 	out := []accountQuotaView{}
 	for _, a := range accountList() {
 		if a.Status != "enabled" || a.Cookie == "" {
 			continue
 		}
-		out = append(out, quotaFor(a, now))
+		out = append(out, collectAccountQuota(a, now, batchID, "api_quota"))
 	}
 	writeJSON(w, 200, map[string]any{
 		"now":      now.Unix(),
+		"batch_id": batchID,
 		"accounts": out,
-		"note":     "Buckets as shown on the Gemini web usage page (gemini.google.com/usage); queried live on every call, not cached. Google publishes no absolute numbers, only that limits refresh every 5 h until a weekly cap.",
+		"note":     "Buckets as shown on the Gemini web usage page (gemini.google.com/usage); queried live on every call and archived to quota_snapshots.",
 	})
 }
