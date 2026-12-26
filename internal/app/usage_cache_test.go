@@ -267,6 +267,13 @@ func TestUsageToolCallOnlyCountsAcrossAllProtocols(t *testing.T) {
 
 func TestUsageTextToolCallAndReasoningSeparation(t *testing.T) {
 	initTokenizer()
+	oldRT := rtVal
+	t.Cleanup(func() { rtMu.Lock(); rtVal = oldRT; rtMu.Unlock() })
+	rtMu.Lock()
+	rtVal.ReportCachedTokens = true
+	rtVal.CachedTokensScale = 1.0
+	rtMu.Unlock()
+
 	prompt := "Check Paris weather and explain briefly."
 	text := "Checking Paris weather now."
 	reasoning := "The user asked about Paris weather, so I should invoke get_weather."
@@ -599,4 +606,180 @@ func TestMultiTurnCachedTokensSurfacedInHandlers(t *testing.T) {
 			t.Fatalf("unexpected turn 2 responses cached tokens: %v", u2)
 		}
 	})
+}
+
+func TestDynamicCacheReportingConfigAndScaling(t *testing.T) {
+	initTokenizer()
+	oldRT := rtCfg()
+	t.Cleanup(func() { rtMu.Lock(); rtVal = oldRT; rtMu.Unlock() })
+
+	prompt := strings.Repeat("Consistent system context for dynamic cache reporting ratio testing. ", 25)
+	promptTok := countTokens(prompt)
+	actualCached := 200
+	if actualCached >= promptTok {
+		actualCached = promptTok - 10
+	}
+
+	setCacheCfg := func(enabled bool, scale float64) {
+		rtMu.Lock()
+		rtVal.ReportCachedTokens = enabled
+		rtVal.CachedTokensScale = scale
+		rtMu.Unlock()
+	}
+
+	// 1. Disabled: all protocols must omit cached token fields.
+	setCacheCfg(false, 1.0)
+	if gu := geminiUsage(prompt, geminiTurn{text: "ok", cachedPromptTokens: actualCached}); gu["cachedContentTokenCount"] != 0 {
+		t.Fatalf("disabled geminiUsage should omit cachedContentTokenCount, got %v", gu)
+	} else if _, exists := gu["cachedContentTokenCount"]; exists {
+		t.Fatalf("disabled geminiUsage must not include cachedContentTokenCount key: %v", gu)
+	}
+	if ou := usageOf(prompt, "ok", nil, &StreamResult{CachedPromptTokens: actualCached}); ou["prompt_tokens_details"] != nil {
+		t.Fatalf("disabled chat usage must omit prompt_tokens_details: %v", ou)
+	}
+	if ru := responsesUsageOf(prompt, "ok", nil, &StreamResult{CachedPromptTokens: actualCached}); ru["input_tokens_details"] != nil {
+		t.Fatalf("disabled responses usage must omit input_tokens_details: %v", ru)
+	}
+
+	// 2. Enabled with various scales: 1.0, 0.5, 0.25, 0.0
+	for _, tc := range []struct {
+		scale float64
+		want  int
+	}{
+		{1.0, actualCached},
+		{0.5, (actualCached + 1) / 2},
+		{0.25, int(float64(actualCached)*0.25 + 0.5)},
+		{0.0, 0},
+	} {
+		setCacheCfg(true, tc.scale)
+		gu := geminiUsage(prompt, geminiTurn{text: "ok", cachedPromptTokens: actualCached})
+		ou := usageOf(prompt, "ok", nil, &StreamResult{CachedPromptTokens: actualCached})
+		ru := responsesUsageOf(prompt, "ok", nil, &StreamResult{CachedPromptTokens: actualCached})
+
+		if tc.want == 0 {
+			if _, ok := gu["cachedContentTokenCount"]; ok {
+				t.Fatalf("scale=%v: gemini should omit cachedContentTokenCount, got %v", tc.scale, gu)
+			}
+			if _, ok := ou["prompt_tokens_details"]; ok {
+				t.Fatalf("scale=%v: chat should omit prompt_tokens_details, got %v", tc.scale, ou)
+			}
+			if _, ok := ru["input_tokens_details"]; ok {
+				t.Fatalf("scale=%v: responses should omit input_tokens_details, got %v", tc.scale, ru)
+			}
+			continue
+		}
+		if got := gu["cachedContentTokenCount"]; got != tc.want {
+			t.Fatalf("scale=%v: gemini cached=%d want %d", tc.scale, got, tc.want)
+		}
+		if got := ou["prompt_tokens_details"].(map[string]int)["cached_tokens"]; got != tc.want {
+			t.Fatalf("scale=%v: chat cached=%d want %d", tc.scale, got, tc.want)
+		}
+		if got := ru["input_tokens_details"].(map[string]int)["cached_tokens"]; got != tc.want {
+			t.Fatalf("scale=%v: responses cached=%d want %d", tc.scale, got, tc.want)
+		}
+	}
+
+	// 3. Clamp to promptTokens and safe clamp on out-of-range runtime scale values.
+	setCacheCfg(true, 1.5)
+	if got := effectiveCachedTokens(actualCached, promptTok); got != actualCached {
+		t.Fatalf("out-of-range scale 1.5 should clamp to 1.0: got %d want %d", got, actualCached)
+	}
+	if got := effectiveCachedTokens(promptTok+500, promptTok); got != promptTok {
+		t.Fatalf("actualCached > promptTok must clamp to promptTok: got %d want %d", got, promptTok)
+	}
+	setCacheCfg(true, -0.5)
+	if got := effectiveCachedTokens(actualCached, promptTok); got != 0 {
+		t.Fatalf("negative scale must report 0, got %d", got)
+	}
+}
+
+func TestAdminConfigCacheSettingsPersistenceAndValidation(t *testing.T) {
+	savedCfg := cfg
+	oldRT := rtCfg()
+	oldKV := kvGet(runtimeConfigKey)
+	t.Cleanup(func() {
+		cfg = savedCfg
+		if oldKV == "" {
+			_, _ = getDB().Exec(`DELETE FROM kv WHERE key=?`, runtimeConfigKey)
+		} else {
+			_ = kvSet(runtimeConfigKey, oldKV)
+		}
+		rtMu.Lock()
+		rtVal = oldRT
+		rtMu.Unlock()
+	})
+
+	cfg = defaultConfig()
+	cfg.DBPath = savedCfg.DBPath
+	_, _ = getDB().Exec(`DELETE FROM kv WHERE key=?`, runtimeConfigKey)
+	initRuntimeConfig()
+
+	// Default values from defaultConfig.
+	if !rtCfg().ReportCachedTokens || rtCfg().CachedTokensScale != 1.0 {
+		t.Fatalf("unexpected default cache config: enabled=%v scale=%v", rtCfg().ReportCachedTokens, rtCfg().CachedTokensScale)
+	}
+
+	// GET /admin/api/config returns new fields.
+	w := httptest.NewRecorder()
+	handleAdminConfig(w, httptest.NewRequest("GET", "/admin/api/config", nil))
+	if w.Code != 200 {
+		t.Fatalf("GET /admin/api/config status=%d body=%s", w.Code, w.Body.String())
+	}
+	var getResp struct {
+		Config RuntimeConfig `json:"config"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &getResp); err != nil {
+		t.Fatal(err)
+	}
+	if !getResp.Config.ReportCachedTokens || getResp.Config.CachedTokensScale != 1.0 {
+		t.Fatalf("GET config mismatch: %+v", getResp.Config)
+	}
+
+	// PUT valid update: scale=0.35, enabled=true.
+	next := getResp.Config
+	next.ReportCachedTokens = true
+	next.CachedTokensScale = 0.35
+	b, _ := json.Marshal(next)
+	w = httptest.NewRecorder()
+	handleAdminConfig(w, httptest.NewRequest("PUT", "/admin/api/config", bytes.NewReader(b)))
+	if w.Code != 200 {
+		t.Fatalf("PUT valid scale status=%d body=%s", w.Code, w.Body.String())
+	}
+	if !rtCfg().ReportCachedTokens || rtCfg().CachedTokensScale != 0.35 {
+		t.Fatalf("PUT did not take effect immediately: %+v", rtCfg())
+	}
+
+	// Reload from DB confirms persistence.
+	initRuntimeConfig()
+	if !rtCfg().ReportCachedTokens || rtCfg().CachedTokensScale != 0.35 {
+		t.Fatalf("DB persistence mismatch after reload: %+v", rtCfg())
+	}
+
+	// PUT disable switch.
+	next.ReportCachedTokens = false
+	next.CachedTokensScale = 0.5
+	b, _ = json.Marshal(next)
+	w = httptest.NewRecorder()
+	handleAdminConfig(w, httptest.NewRequest("PUT", "/admin/api/config", bytes.NewReader(b)))
+	if w.Code != 200 {
+		t.Fatalf("PUT disable status=%d body=%s", w.Code, w.Body.String())
+	}
+	if rtCfg().ReportCachedTokens || rtCfg().CachedTokensScale != 0.5 {
+		t.Fatalf("PUT disable mismatch: %+v", rtCfg())
+	}
+
+	// PUT invalid scales (<0 and >1) must return 400 and leave active config untouched.
+	for _, bad := range []float64{-0.01, 1.01, 2.5} {
+		badCfg := next
+		badCfg.CachedTokensScale = bad
+		b, _ := json.Marshal(badCfg)
+		w = httptest.NewRecorder()
+		handleAdminConfig(w, httptest.NewRequest("PUT", "/admin/api/config", bytes.NewReader(b)))
+		if w.Code != 400 {
+			t.Fatalf("PUT invalid scale=%v expected 400, got %d body=%s", bad, w.Code, w.Body.String())
+		}
+	}
+	if rtCfg().ReportCachedTokens || rtCfg().CachedTokensScale != 0.5 {
+		t.Fatalf("invalid PUT mutated active config: %+v", rtCfg())
+	}
 }

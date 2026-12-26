@@ -87,6 +87,8 @@ func resetConversationTestState(t *testing.T) {
 	rtMu.Lock()
 	rtVal.AnonFirst = true
 	rtVal.StrictModel = false
+	rtVal.ReportCachedTokens = true
+	rtVal.CachedTokensScale = 1.0
 	rtMu.Unlock()
 	t.Cleanup(func() {
 		convMu.Lock()
