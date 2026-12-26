@@ -285,6 +285,9 @@ func TestQuotaSchedulerHotReloadAndCancellation(t *testing.T) {
 	}
 
 	// Concurrent manual trigger conflict returns errQuotaCollectRunning.
+	sched.mu.Lock()
+	sched.lastScheduledAt = 0
+	sched.mu.Unlock()
 	blockManual := make(chan struct{})
 	sched.sleepFn = func(ctx context.Context, d time.Duration) bool { return true }
 	sched.collectAccountFn = func(a CookieAccount, now time.Time, batchID int64, source string) accountQuotaView {
@@ -302,6 +305,14 @@ func TestQuotaSchedulerHotReloadAndCancellation(t *testing.T) {
 	deadline = time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) && sched.Status().Running {
 		time.Sleep(10 * time.Millisecond)
+	}
+
+	// Completing a manual batch should advance lastScheduledAt to prevent an immediate duplicate scheduled run.
+	sched.mu.Lock()
+	beforeManualSched := sched.lastScheduledAt
+	sched.mu.Unlock()
+	if beforeManualSched == 0 {
+		t.Fatalf("expected manual batch completion to advance lastScheduledAt")
 	}
 }
 

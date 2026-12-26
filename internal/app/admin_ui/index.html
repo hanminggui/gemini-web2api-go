@@ -2393,9 +2393,18 @@ function renderQsStatusAndKPIs() {
     ? `${qsSourceLabel(p.latest_source)} · ${LANG === 'en' ? 'Retain' : '保留'} ${sc.retention_days || 90}d`
     : (LANG === 'en' ? 'Click Collect to archive' : '点「立即采集」写入首条存档');
   const schedVal = sc.enabled ? (LANG === 'en' ? `${sc.interval_min}m` : `${sc.interval_min} 分钟`) : (LANG === 'en' ? 'Off' : '已关闭');
-  const schedSub = sc.last_run_at
-    ? `${LANG === 'en' ? 'Last' : '上次'} ${fmtResetCountdown(nowSec, sc.last_run_at) === '即将重置' ? (LANG === 'en' ? 'just now' : '刚刚') : fmt.ts(sc.last_run_at)}`
-    : (LANG === 'en' ? 'No run yet' : '尚未执行');
+  const schedSub = (() => {
+    const parts = [];
+    if (sc.last_run_at) {
+      parts.push(`${LANG === 'en' ? 'Last' : '上次'} ${nowSec - sc.last_run_at < 60 ? (LANG === 'en' ? 'just now' : '刚刚') : fmt.ts(sc.last_run_at)}`);
+    } else {
+      parts.push(LANG === 'en' ? 'No run yet' : '尚未执行');
+    }
+    if (sc.enabled && sc.next_run_at > 0) {
+      parts.push(`${LANG === 'en' ? 'Next' : '下次'} ${fmtResetCountdown(sc.next_run_at, nowSec)}`);
+    }
+    return parts.join(' · ');
+  })();
 
   kpi.innerHTML = `
     <div class="kpi qs-kpi">
@@ -2486,7 +2495,7 @@ function renderQsGauges() {
     const c = p.credits || {};
     credBox.innerHTML = c.accounts > 0
       ? `<div class="qs-credits-pill">
-           <span>${LANG === 'en' ? 'Extra Usage AI Credits (Balance)' : '额外用量 AI 积分余额（Free 桶）'}</span>
+           <span>${LANG === 'en' ? 'Extra Usage AI Credits (Balance)' : '额外用量 AI 积分余额'}</span>
            <b>${fmtCompact(c.remaining)} (${c.accounts} ${LANG === 'en' ? 'accts' : '号'})</b>
          </div>`
       : '';

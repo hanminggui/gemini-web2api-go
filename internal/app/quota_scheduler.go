@@ -421,8 +421,12 @@ func (s *quotaScheduler) loop() {
 				continue
 			}
 			window := effectiveScheduledJitter(rcNow.QuotaStatsIntervalMin, rcNow.QuotaStatsJitterSec)
-			s.runScheduledSync(window)
-			grace = s.enableGrace
+			if s.runScheduledSync(window) {
+				grace = s.enableGrace
+			} else {
+				// 已有采集批次在飞：拉长重试间隔，避免每 5 秒刷屏跳过日志。
+				grace = 30 * time.Second
+			}
 		case <-s.notify:
 			grace = s.enableGrace
 			continue
@@ -432,14 +436,14 @@ func (s *quotaScheduler) loop() {
 	}
 }
 
-func (s *quotaScheduler) runScheduledSync(window time.Duration) {
+func (s *quotaScheduler) runScheduledSync(window time.Duration) bool {
 	accts := s.listEnabledFn()
 	if len(accts) == 0 {
 		now := s.nowFn().Unix()
 		s.mu.Lock()
 		s.lastScheduledAt = now
 		s.mu.Unlock()
-		return
+		return true
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	batchID := s.nowFn().UnixMilli()
@@ -449,7 +453,7 @@ func (s *quotaScheduler) runScheduledSync(window time.Duration) {
 		s.mu.Unlock()
 		cancel()
 		logf("[quota_stats] 跳过本轮定时采集：已有采集批次正在运行")
-		return
+		return false
 	}
 	s.running = true
 	s.runningSource = "scheduled"
@@ -462,6 +466,7 @@ func (s *quotaScheduler) runScheduledSync(window time.Duration) {
 
 	s.executeBatch(ctx, accts, batchID, "scheduled", window, false)
 	cancel()
+	return true
 }
 
 func (s *quotaScheduler) TriggerManual() (manualCollectResult, error) {
@@ -573,10 +578,17 @@ func (s *quotaScheduler) executeBatch(ctx context.Context, accts []CookieAccount
 		s.lastRunOK = okCount
 		s.lastRunErr = errCount
 	}
-	if source == "scheduled" && !canceled {
+	if (source == "scheduled" && !canceled) || (source == "manual_batch" && !canceled && okCount > 0) {
 		s.lastScheduledAt = finishedAt
 	}
 	s.mu.Unlock()
+
+	if source == "manual_batch" && !canceled && okCount > 0 {
+		select {
+		case s.notify <- struct{}{}:
+		default:
+		}
+	}
 
 	if canceled {
 		logf("[quota_stats] 批次 #%d (%s) 已取消：完成成功 %d / 失败 %d", batchID, source, okCount, errCount)
