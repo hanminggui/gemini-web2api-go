@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"strings"
 	"sync/atomic"
@@ -69,6 +70,36 @@ func buildUsageWithReasoning(prompt, text, reasoning string, responsesAPI bool) 
 	return buildUsageDetailed(prompt, text, nil, reasoning, 0, responsesAPI)
 }
 
+// effectiveCachedTokens applies runtime cache reporting config (report_cached_tokens
+// and cached_tokens_scale) and clamps the result to [0, promptTokens].
+func effectiveCachedTokens(actualCached, promptTokens int) int {
+	if actualCached <= 0 || promptTokens <= 0 {
+		return 0
+	}
+	rc := rtCfg()
+	if !rc.ReportCachedTokens {
+		return 0
+	}
+	scale := rc.CachedTokensScale
+	if math.IsNaN(scale) || math.IsInf(scale, 0) || scale <= 0 {
+		return 0
+	}
+	if scale > 1 {
+		scale = 1
+	}
+	if actualCached > promptTokens {
+		actualCached = promptTokens
+	}
+	reported := int(math.Round(float64(actualCached) * scale))
+	if reported <= 0 {
+		return 0
+	}
+	if reported > promptTokens {
+		return promptTokens
+	}
+	return reported
+}
+
 // buildUsageDetailed builds OpenAI Chat Completions or Responses usage metadata,
 // counting both visible output text (excluding media data URLs) and emitted tool
 // calls, and exposing multi_turn cache hits and reasoning token details.
@@ -76,13 +107,7 @@ func buildUsageDetailed(prompt, text string, calls []ToolCall, reasoning string,
 	// 媒体产物是 base64 data URL，上百万字符。不计进 output token：那是二进制内容，
 	// 按 token 计费等于让用户为看不见的字节买单，下游 newapi 按 output token 收钱。
 	in, out := countTokens(prompt), countOutputTokens(text, calls)
-	cached := cachedPromptTokens
-	if cached < 0 {
-		cached = 0
-	}
-	if cached > in {
-		cached = in
-	}
+	cached := effectiveCachedTokens(cachedPromptTokens, in)
 	if responsesAPI {
 		u := map[string]interface{}{
 			"input_tokens":  in,

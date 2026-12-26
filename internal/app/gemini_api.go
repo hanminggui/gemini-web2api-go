@@ -470,11 +470,7 @@ func artifactParts(arts []MediaArtifact) []interface{} {
 func geminiUsage(prompt string, t geminiTurn) map[string]int {
 	in, out := countTokens(prompt), countOutputTokens(t.text, t.calls)
 	u := map[string]int{"promptTokenCount": in, "candidatesTokenCount": out, "totalTokenCount": in + out}
-	if t.cachedPromptTokens > 0 {
-		cached := t.cachedPromptTokens
-		if cached > in {
-			cached = in
-		}
+	if cached := effectiveCachedTokens(t.cachedPromptTokens, in); cached > 0 {
 		u["cachedContentTokenCount"] = cached
 	}
 	if t.reasoning != "" {

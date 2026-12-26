@@ -80,6 +80,12 @@ type Config struct {
 	// gemini-image 上游出错（出错话术、重试用完）时按顺序改用的文本模型，逗号分隔（#134）。
 	// 空 = 不换（默认）。见 image_fallback.go。
 	ImageFallbackModels string `json:"image_fallback_models"`
+	// 缓存上报开关：开启后在多轮续接命中时向客户端上报 cached_tokens / cachedContentTokenCount；
+	// 关闭则彻底不上报任何缓存命中字段。默认 true。
+	ReportCachedTokens bool `json:"report_cached_tokens"`
+	// 缓存率系数（0.0 ~ 1.0）：开关开启时，上报的 cached_tokens = round(actualCached * scale)，
+	// 再 clamp 到 [0, promptTokens]；若结果 <= 0 则不上报。默认 1.0。
+	CachedTokensScale float64 `json:"cached_tokens_scale"`
 }
 
 var (
@@ -128,6 +134,8 @@ func defaultConfig() Config {
 		FirefoxFingerprint:     false,
 		StrictModel:            false,
 		StrictModelCooldownMin: 300,
+		ReportCachedTokens:     true,
+		CachedTokensScale:      1.0,
 	}
 }
 

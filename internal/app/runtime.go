@@ -3,6 +3,7 @@ package app
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"sync"
 )
@@ -90,6 +91,13 @@ type RuntimeConfig struct {
 	// ImageFallbackModels：gemini-image 上游回出错话术、重试用完时，按顺序改用这些文本模型
 	// 出图（#134），逗号分隔。只在付费号上换，空 = 不换（默认）。见 image_fallback.go。
 	ImageFallbackModels string `json:"image_fallback_models"`
+	// ReportCachedTokens：是否在 usage/usageMetadata 中上报多轮续接产生的缓存命中 token。
+	// 关闭则彻底省略 cached_tokens / cachedContentTokenCount 字段。默认 true。
+	ReportCachedTokens bool `json:"report_cached_tokens"`
+	// CachedTokensScale：缓存上报缩放系数，范围 [0.0, 1.0]。开关开启时，
+	// reportedCached = round(actualCached * scale)，再 clamp 到 [0, promptTokens]；<= 0 则不上报。
+	// 默认 1.0。
+	CachedTokensScale float64 `json:"cached_tokens_scale"`
 }
 
 const runtimeConfigKey = "runtime_config"
@@ -135,6 +143,8 @@ func initRuntimeConfig() {
 		StreamKeepaliveSec:     cfg.StreamKeepaliveSec,
 		StreamIdleTimeoutSec:   cfg.StreamIdleTimeoutSec,
 		ImageFallbackModels:    cfg.ImageFallbackModels,
+		ReportCachedTokens:     cfg.ReportCachedTokens,
+		CachedTokensScale:      cfg.CachedTokensScale,
 	}
 	replaceRetiredDefault(&base)
 	pruneImageFallbackModels(&base)
@@ -215,6 +225,9 @@ func validateRuntimeConfig(c RuntimeConfig) error {
 	}
 	if err := validateImageFallbackModels(c.ImageFallbackModels); err != nil {
 		return err
+	}
+	if math.IsNaN(c.CachedTokensScale) || math.IsInf(c.CachedTokensScale, 0) || c.CachedTokensScale < 0 || c.CachedTokensScale > 1 {
+		return fmt.Errorf("cached_tokens_scale=%v 超出允许范围 [0, 1]", c.CachedTokensScale)
 	}
 	return nil
 }

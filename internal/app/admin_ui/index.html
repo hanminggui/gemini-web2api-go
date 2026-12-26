@@ -1090,6 +1090,10 @@ const RT_GROUPS = [
         hint: '走网页端原生「临时对话」（inner[45]=1）：会话压根不进账号的会话列表、不用于训练，比「自动删网页会话」更干净，还省掉那次删除请求。只登录态有意义；开了「服务端多轮续接」时不生效（临时对话不留列表，多轮要靠服务端留会话）' },
       { k: 'multi_turn', label: '服务端多轮续接', type: 'bool',
         hint: '按完整历史匹配会话，命中后复用原账号，只发送全部新增消息。支持 function calling 和多条工具结果；图片输入、媒体模型不生效。保持历史、模型和工具配置稳定。会话状态保存在内存，空闲 90 分钟或重启后重建。续接命中不代表 Google 模型缓存命中。默认关' },
+      { k: 'report_cached_tokens', label: '缓存上报开关', type: 'bool',
+        hint: '开启后在多轮续接命中时向客户端上报缓存命中 token 数；关闭则彻底不上报（cached_tokens=0 或省略字段）。默认开' },
+      { k: 'cached_tokens_scale', label: '缓存率系数 (0.0-1.0)', type: 'number', min: 0, max: 1,
+        hint: '缓存命中后，向客户端上报的命中 token 数的比例。例如设 0.5 上报值减半。0=关闭上报。需「缓存上报开关」开启。默认 1.0' },
       { k: 'image_upscale', label: '生图下载原图/放大', type: 'bool',
         hint: '出图后照网页「下载」按钮那样取图：Ultra 号的图会放大到宽高各 2 倍（1376×768 → 2752×1536），普通号拿到未重新压缩的原始文件（尺寸不变、画质更好）。每张图多一次请求，返回体积大几倍。只登录态生效，取不到就退回原来那张，不会重新生成。默认关' },
       { k: 'anon_first', label: '匿名优先', type: 'bool',
@@ -1140,6 +1144,8 @@ async function loadRtCfg() {
       ).join('') + '</select>';
     } else if (f.type === 'int') {
       input = `<input type="number" id="rt_${f.k}" value="${v}" min="${f.min}" max="${f.max}">`;
+    } else if (f.type === 'number') {
+      input = `<input type="number" id="rt_${f.k}" value="${v}" min="${f.min}" max="${f.max}" step="0.01">`;
     } else {
       input = `<input type="text" id="rt_${f.k}" value="${escapeHtml(String(v ?? ''))}">`;
     }
@@ -1188,6 +1194,7 @@ async function saveRtCfg() {
     if (!el) continue;
     body[f.k] = f.type === 'bool' ? el.checked
       : f.type === 'int' ? parseInt(el.value, 10)
+      : f.type === 'number' ? parseFloat(el.value)
       : el.value.trim();
   }
   msg.textContent = t('保存中…'); msg.style.color = 'var(--muted)';
@@ -2710,7 +2717,13 @@ const I18N_EN = {
   '生图下载原图/放大': 'Full-size image download',
   '出图后照网页「下载」按钮那样取图：Ultra 号的图会放大到宽高各 2 倍（1376×768 → 2752×1536），普通号拿到未重新压缩的原始文件（尺寸不变、画质更好）。每张图多一次请求，返回体积大几倍。只登录态生效，取不到就退回原来那张，不会重新生成。默认关':
     'Fetches generated images the way the web app\'s Download button does: on Ultra accounts the image is upscaled 2× in each dimension (1376×768 → 2752×1536); other accounts get the original file instead of the recompressed preview (same size, better quality). One extra request per image and a several-times larger response. Signed-in only; if it fails the regular image is returned, nothing is regenerated. Off by default',
-  '匿名优先': 'Anonymous first',
+  '缓存上报开关': 'Cache reporting',
+  '开启后在多轮续接命中时向客户端上报缓存命中 token 数；关闭则彻底不上报（cached_tokens=0 或省略字段）。默认开':
+    'Enable reporting cached token counts to the client when multi-turn session reuse hits. When off, no caching fields (cached_tokens=0 or omitted) are reported. Enabled by default',
+  '缓存率系数 (0.0-1.0)': 'Cache reporting ratio (0.0-1.0)',
+  '缓存命中后，向客户端上报的命中 token 数的比例。例如设 0.5 上报值减半。0=关闭上报。需「缓存上报开关」开启。默认 1.0':
+    'Ratio of cached tokens reported to the client after a cache hit. E.g., 0.5 reports half the actual cached tokens. 0=disable reporting. Requires "Cache reporting" enabled. Default 1.0',
+
   '这次请求不需要登录态能力时（纯文本、非思考、无工具、不带图）走匿名、不占用 cookie 账号，省账号额度；用到 4 Hydrogen / 4 Carbon / 扩展思考 / 生图 / 传文件这些才挑号。关掉则只要池里有号就一律用号（默认关）':
     'Routes requests that do not require account capabilities (plain text, non-thinking, no tools, no images) anonymously to save cookie account quota. Picks an account only when using 4 Hydrogen, 4 Carbon, extended thinking, image gen, or file uploads. When off, always uses an account if any are in the pool (default off)',
   'Firefox 指纹（实验）': 'Firefox fingerprint (experimental)',
