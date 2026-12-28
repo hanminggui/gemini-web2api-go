@@ -587,6 +587,7 @@ func handleGenerateContent(w http.ResponseWriter, r *http.Request, model string)
 	if len(parts) == 0 {
 		parts = append(parts, map[string]interface{}{"text": ""})
 	}
+	writeTelemetryHeaders(w, telemetryFromResult(res, g.prompt, true), true)
 	writeJSON(w, 200, map[string]interface{}{
 		"candidates":    []interface{}{geminiCandidate(parts, "STOP")},
 		"usageMetadata": geminiUsage(g.prompt, t),
@@ -601,12 +602,13 @@ func handleGenerateContent(w http.ResponseWriter, r *http.Request, model string)
 //
 // 跟 sseWriter 一样第一块才发响应头：开流前出的错还能回正常的 HTTP 状态码。
 type geminiStream struct {
-	w       http.ResponseWriter
-	flusher http.Flusher
-	sse     bool
-	n       int // 已写出的块数
-	model   string
-	rid     string
+	w             http.ResponseWriter
+	flusher       http.Flusher
+	sse           bool
+	n             int // 已写出的块数
+	model         string
+	rid           string
+	beforeHeaders func()
 }
 
 func (s *geminiStream) Started() bool { return s.n > 0 }
@@ -614,6 +616,9 @@ func (s *geminiStream) Started() bool { return s.n > 0 }
 func (s *geminiStream) write(obj interface{}) {
 	b, _ := json.Marshal(obj)
 	if s.n == 0 {
+		if s.beforeHeaders != nil {
+			s.beforeHeaders()
+		}
 		if s.sse {
 			s.w.Header().Set("Content-Type", "text/event-stream")
 			s.w.Header().Set("Cache-Control", "no-cache")
@@ -687,8 +692,17 @@ func handleStreamGenerateContent(w http.ResponseWriter, r *http.Request, model s
 		return
 	}
 	f, _ := w.(http.Flusher)
-	st := &geminiStream{w: w, flusher: f, sse: r.URL.Query().Get("alt") == "sse",
-		model: g.modelName, rid: randHex(16)}
+	telemetry := newTelemetrySink()
+	g.modelCfg.OnTelemetry = telemetry.Update
+	st := &geminiStream{
+		w: w, flusher: f, sse: r.URL.Query().Get("alt") == "sse",
+		model: g.modelName, rid: randHex(16),
+		beforeHeaders: func() {
+			if t, ok := telemetry.Snapshot(); ok {
+				writeTelemetryHeaders(w, t, false)
+			}
+		},
+	}
 	includeThoughts := g.req.GenerationConfig.ThinkingConfig.IncludeThoughts
 
 	// 带工具时正文过围栏闸门，跟 OpenAI 两条路一样：围栏原文不能推给客户端。
@@ -721,6 +735,7 @@ func handleStreamGenerateContent(w http.ResponseWriter, r *http.Request, model s
 		return
 	}
 	recordRequest("gemini.streamGenerateContent", g.modelName, g.prompt, text, calls, res, 200, "", true)
+	telemetry.Update(telemetryFromResult(res, g.prompt, false))
 
 	t := newGeminiTurn(text, calls, res)
 	// 补发真流式没推到的尾巴：思考在前、正文在后，保持「先思考后回答」的顺序。

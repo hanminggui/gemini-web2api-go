@@ -12,12 +12,13 @@ import (
 // header 是懒发的：第一次真要写 chunk 时才 WriteHeader(200)。这样上游在出第一个
 // 字之前就失败的话，还能退回正常的 502 JSON，而不是留给客户端半个流。
 type sseWriter struct {
-	w       http.ResponseWriter
-	flusher http.Flusher
-	id      string
-	created int64
-	model   string
-	started bool
+	w             http.ResponseWriter
+	flusher       http.Flusher
+	id            string
+	created       int64
+	model         string
+	started       bool
+	beforeHeaders func()
 }
 
 func newSSEWriter(w http.ResponseWriter, id string, created int64, model string) *sseWriter {
@@ -33,6 +34,9 @@ func (s *sseWriter) start() {
 		return
 	}
 	s.started = true
+	if s.beforeHeaders != nil {
+		s.beforeHeaders()
+	}
 	s.w.Header().Set("Content-Type", "text/event-stream")
 	s.w.Header().Set("Cache-Control", "no-cache")
 	s.w.Header().Set("Connection", "keep-alive")

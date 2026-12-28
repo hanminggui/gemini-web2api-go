@@ -120,6 +120,9 @@ type ModelConfig struct {
 	// with fallback to X-Session-ID), used for sticky account affinity and
 	// cross-tenant conversation isolation.
 	SessionFP string
+	// OnTelemetry receives non-secret routing/conversation telemetry before the
+	// first streaming delta so handlers can attach X-GW2A-* headers pre-flush.
+	OnTelemetry func(gw2aTelemetry)
 	// Cont, when set, sends this request as the next turn of an existing Gemini
 	// conversation (used for video extension: "reply to the video").
 	Cont *ConvRef
@@ -393,7 +396,10 @@ type StreamResult struct {
 	AccountLabel string
 	// Conversation ids of this turn (cid, rid, rcid), so a caller can continue it.
 	ConvCID, ConvRID, ConvRCID string
-	TTFBMs                     int64
+	// ConvAction and ConvTurns record multi_turn telemetry ("new"|"reuse"|"rollover"|"stateless").
+	ConvAction string
+	ConvTurns  int
+	TTFBMs     int64
 	TotalMs                    int64
 	// Artifacts 是媒体模型（生图/音乐）取回的产物原始字节，非媒体模型为空。
 	Artifacts []MediaArtifact
@@ -1071,6 +1077,17 @@ func streamGenerateOnce(prompt, latest string, mc ModelConfig, pending []pending
 		}
 	}
 
+	// Emit stateless telemetry before upstream streaming begins so SSE headers
+	// include X-GW2A-* without buffering.
+	if mc.OnTelemetry != nil {
+		mc.OnTelemetry(gw2aTelemetry{
+			Account:    telemetryAccountName(cookieID, cookieLabel),
+			ConvAction: "stateless",
+			ConvID:     "",
+			ConvTurns:  0,
+		})
+	}
+
 	// 新协议（#43）：同一个 inner，只换传输层；返回的 raw 已包成老格式，下面的判断原样适用。
 	useWC := rtCfg().WebChannel
 	wcReq := wcRequest{
@@ -1224,7 +1241,9 @@ func streamGenerateOnce(prompt, latest string, mc ModelConfig, pending []pending
 			ProxyID:          picked.ID,
 			ProxyName:        picked.Name,
 			AccountID:        cookieID,
-			AccountLabel:     cookieLabel,
+			AccountLabel:     telemetryAccountName(cookieID, cookieLabel),
+			ConvAction:       "stateless",
+			ConvTurns:        0,
 			TTFBMs:           ttfb,
 			TotalMs:          time.Since(t0).Milliseconds(),
 		}

@@ -25,9 +25,11 @@ type convState struct {
 	turn                  int    // 会话内轮次索引，填 inner[17]，逐轮 +1
 	cookie                string // 会话绑定 cookie：登录号的 cookie，或匿名 /app 拿的 session
 	sapisid               string // 登录态算 SAPISIDHASH 用；匿名为空
-	isLogin               bool
-	accountID             int64
-	authuser              int // 登录号的账号序号（/u/N）；整条会话不变，匿名为 0
+	isLogin      bool
+	accountID    int64
+	accountLabel string
+	action       string // "new" | "reuse" | "rollover" for current turn telemetry
+	authuser     int    // 登录号的账号序号（/u/N）；整条会话不变，匿名为 0
 	proxyID               int64
 	proxyURL              string
 	updated               time.Time
@@ -495,7 +497,7 @@ func streamGenerateConv(prompt string, mc ModelConfig, conv *convState,
 	rtracker := &deltaTracker{}
 	strictCheck := strictLineCheck(mc, func() int64 { return conv.accountID })
 	var lineCB func(string) error
-	if onDelta != nil || onReasoning != nil || strictCheck != nil {
+	if onDelta != nil || onReasoning != nil || strictCheck != nil || mc.OnTelemetry != nil {
 		lineCB = func(line string) error {
 			if strictCheck != nil {
 				if err := strictCheck(line); err != nil {
@@ -505,6 +507,17 @@ func streamGenerateConv(prompt string, mc ModelConfig, conv *convState,
 			// 出错话术在吐给客户端之前拦下，中断读取走重试（见 gemini.go 同一处）。
 			if failureReplyInLine(line) {
 				return errUpstreamFailureReply
+			}
+			if mc.OnTelemetry != nil && conv.cid == "" {
+				if cid, _, _, _ := parseConvIDs(line); cid != "" {
+					conv.cid = cid
+					mc.OnTelemetry(gw2aTelemetry{
+						Account:    telemetryAccountName(conv.accountID, conv.accountLabel),
+						ConvAction: conv.action,
+						ConvID:     cid,
+						ConvTurns:  conv.turn + 1,
+					})
+				}
 			}
 			if onReasoning != nil {
 				if r := reasoningInLine(line); r != "" {
@@ -611,6 +624,10 @@ func streamGenerateConv(prompt string, mc ModelConfig, conv *convState,
 			ProxyID:          p.ID,
 			ProxyName:        p.Name,
 			AccountID:        conv.accountID,
+			AccountLabel:     telemetryAccountName(conv.accountID, conv.accountLabel),
+			ConvCID:          conv.cid,
+			ConvAction:       conv.action,
+			ConvTurns:        conv.turn,
 			TTFBMs:           ttfb,
 			TotalMs:          time.Since(t0).Milliseconds(),
 		}
@@ -623,14 +640,14 @@ func streamGenerateConv(prompt string, mc ModelConfig, conv *convState,
 // runFreshConvAttempt starts a fresh upstream conversation with account selection
 // (preferring preferAccountID / sticky session account when PinAccountID == 0)
 // and standard XSRF / strict_model retry-on-another-account handling.
-func runFreshConvAttempt(prompt string, mc ModelConfig, preferAccountID int64,
+func runFreshConvAttempt(prompt string, mc ModelConfig, preferAccountID int64, convAction string,
 	onDelta, onReasoning func(string)) (*convState, *StreamResult, error) {
 	exclude := map[int64]bool{}
 	var conv *convState
 	var res *StreamResult
 	var err error
 	for try := 0; try < maxCookieTries; try++ {
-		conv = &convState{}
+		conv = &convState{action: convAction}
 		// 有 cookie 池就用登录号（能力更全），否则匿名（首轮就地拿 session cookie）。
 		// #20 匿名优先：模型不需要登录态时不占号（多轮已被 gate 限成无图无工具，附件
 		// 恒无，所以第二个参数传 false）。必须在调用前短路：挑号会更新
@@ -661,9 +678,18 @@ func runFreshConvAttempt(prompt string, mc ModelConfig, preferAccountID int64,
 				conv.sapisid = extractSAPISID(a.Cookie)
 				conv.isLogin = true
 				conv.accountID = a.ID
+				conv.accountLabel = accountDisplayName(a)
 				conv.authuser = a.AuthUser
 				conv.proxyID = a.ProxyID
 			}
+		}
+		if mc.OnTelemetry != nil {
+			mc.OnTelemetry(gw2aTelemetry{
+				Account:    telemetryAccountName(conv.accountID, conv.accountLabel),
+				ConvAction: convAction,
+				ConvID:     conv.cid,
+				ConvTurns:  1,
+			})
 		}
 		res, err = runConversationTurn(prompt, mc, conv, onDelta, onReasoning)
 		// 新会话的号取不到 XSRF（convXSRF 里已记过失败）：排除它，换下一个号。
@@ -703,11 +729,16 @@ func callGeminiConv(messages []map[string]interface{}, mc ModelConfig,
 	conv, prefixLen := convTake(convPrefixKeys(messages, scope, opt.normalizeToolIDs))
 
 	var preferAccountID int64
+	convAction := "new"
+	if conv != nil {
+		convAction = "reuse"
+	}
 	if conv != nil && len(tools) > 0 {
 		if maxTurns := rtCfg().MultiTurnToolMaxTurns; maxTurns > 0 && conv.turn >= maxTurns {
 			logf("[conv] 工具多轮会话 %s 已达 %d 轮（上限 %d），退役旧会话并透明软重建（粘性账号 #%d）",
 				conv.cid, conv.turn, maxTurns, conv.accountID)
 			preferAccountID = conv.accountID
+			convAction = "rollover"
 			convRetire(conv, fmt.Sprintf("工具多轮达到 %d 轮，软重建会话", maxTurns))
 			conv = nil
 			prefixLen = 0
@@ -737,8 +768,17 @@ func callGeminiConv(messages []map[string]interface{}, mc ModelConfig,
 	var res *StreamResult
 	var err error
 	if fresh {
-		conv, res, err = runFreshConvAttempt(prompt, mc, preferAccountID, onDelta, onReasoning)
+		conv, res, err = runFreshConvAttempt(prompt, mc, preferAccountID, convAction, onDelta, onReasoning)
 	} else {
+		conv.action = convAction
+		if mc.OnTelemetry != nil {
+			mc.OnTelemetry(gw2aTelemetry{
+				Account:    telemetryAccountName(conv.accountID, conv.accountLabel),
+				ConvAction: convAction,
+				ConvID:     conv.cid,
+				ConvTurns:  conv.turn + 1,
+			})
+		}
 		res, err = runConversationTurn(prompt, mc, conv, onDelta, onReasoning)
 		if err != nil {
 			exclude := map[int64]bool{}
@@ -802,7 +842,7 @@ func callGeminiConv(messages []map[string]interface{}, mc ModelConfig,
 			logf("[conv] 续接会话 %s 解析 tool_call 持续失败，退役旧会话并透明软重建（粘性账号 #%d）", conv.cid, prevAcct)
 			convRetire(conv, "续接回复里只有解析不了的 tool_call，软重建会话")
 			retiredForRollover = true
-			if rollConv, rollRes, rollErr := runFreshConvAttempt(fullPrompt, mc, prevAcct, nil, nil); rollErr == nil {
+			if rollConv, rollRes, rollErr := runFreshConvAttempt(fullPrompt, mc, prevAcct, "rollover", nil, nil); rollErr == nil {
 				rollText := extractResponseText(rollRes.Raw)
 				rollText, rollCalls, rollDropped := parseToolCallsDiag(rollText)
 				if len(rollRes.Artifacts) > 0 {
@@ -816,6 +856,7 @@ func callGeminiConv(messages []map[string]interface{}, mc ModelConfig,
 					rollRes.TotalMs += res.TotalMs
 				}
 				conv = rollConv
+				convAction = "rollover"
 				fresh = true
 				prefixLen = 0
 				if rollText != "" || len(rollCalls) > 0 {
@@ -845,6 +886,27 @@ func callGeminiConv(messages []map[string]interface{}, mc ModelConfig,
 	}
 	if sessionFP != "" && conv != nil && conv.accountID > 0 && mc.PinAccountID == 0 {
 		sessionAccountStore.Set(sessionFP, conv.accountID)
+	}
+	if res != nil && conv != nil {
+		if res.AccountID == 0 {
+			res.AccountID = conv.accountID
+		}
+		if res.AccountLabel == "" {
+			res.AccountLabel = telemetryAccountName(res.AccountID, conv.accountLabel)
+		}
+		if res.ConvCID == "" {
+			res.ConvCID = conv.cid
+		}
+		res.ConvAction = convAction
+		res.ConvTurns = conv.turn
+		if mc.OnTelemetry != nil {
+			mc.OnTelemetry(gw2aTelemetry{
+				Account:    res.AccountLabel,
+				ConvAction: res.ConvAction,
+				ConvID:     res.ConvCID,
+				ConvTurns:  res.ConvTurns,
+			})
+		}
 	}
 	if !fresh && prefixLen > 0 && res != nil {
 		fullPrompt, _ := messagesToPrompt(rawMessages, tools, toolChoice)

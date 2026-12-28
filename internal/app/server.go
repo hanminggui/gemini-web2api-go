@@ -388,8 +388,15 @@ func handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	var gate *toolFenceGate
 	var onDelta, onReasoning func(string)
 	var ka *streamKeepalive
+	telemetry := newTelemetrySink()
+	modelCfg.OnTelemetry = telemetry.Update
 	if stream {
 		sse = newSSEWriter(w, cid, created, modelName)
+		sse.beforeHeaders = func() {
+			if t, ok := telemetry.Snapshot(); ok {
+				writeTelemetryHeaders(w, t, false)
+			}
+		}
 		onReasoning = sse.SendReasoning
 		if len(tools) == 0 {
 			onDelta = sse.SendContent
@@ -467,6 +474,7 @@ func handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	}
 
 	recordRequest("chat.completions", modelName, prompt, text, toolCalls, res, 200, "", stream)
+	telemetry.Update(telemetryFromResult(res, prompt, !stream))
 	if stream {
 		var usage map[string]interface{}
 		if includeUsage {
@@ -491,6 +499,7 @@ func handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	writeTelemetryHeaders(w, telemetryFromResult(res, prompt, true), true)
 	writeJSON(w, 200, map[string]interface{}{
 		"id":      cid,
 		"object":  "chat.completion",
@@ -654,30 +663,47 @@ func handleResponses(w http.ResponseWriter, r *http.Request) {
 	var gate *toolFenceGate
 	var onDelta func(string)
 	var ka *streamKeepalive
+	telemetry := newTelemetrySink()
+	modelCfg.OnTelemetry = telemetry.Update
 	if stream {
-		w.Header().Set("Content-Type", "text/event-stream")
-		w.Header().Set("Cache-Control", "no-cache")
-		w.Header().Set("X-Accel-Buffering", "no") // 关掉反代对 SSE 的缓冲，见 sse.go
-		w.Header().Set("Access-Control-Allow-Origin", "*")
-		w.WriteHeader(200)
 		flusher, _ := w.(http.Flusher)
+		started := false
+		ensureStarted := func() {
+			if started {
+				return
+			}
+			started = true
+			if t, ok := telemetry.Snapshot(); ok {
+				writeTelemetryHeaders(w, t, false)
+			}
+			w.Header().Set("Content-Type", "text/event-stream")
+			w.Header().Set("Cache-Control", "no-cache")
+			w.Header().Set("X-Accel-Buffering", "no") // 关掉反代对 SSE 的缓冲，见 sse.go
+			w.Header().Set("Access-Control-Allow-Origin", "*")
+			w.WriteHeader(200)
+			pj, _ := json.Marshal(map[string]interface{}{
+				"type": "response.created",
+				"response": map[string]interface{}{
+					"id":     rid,
+					"object": "response",
+					"status": "in_progress",
+					"model":  modelName,
+					"output": []interface{}{},
+				},
+			})
+			fmt.Fprintf(w, "event: response.created\ndata: %s\n\n", pj)
+			if flusher != nil {
+				flusher.Flush()
+			}
+		}
 		writeEvent = func(eventType string, payload interface{}) {
+			ensureStarted()
 			pj, _ := json.Marshal(payload)
 			fmt.Fprintf(w, "event: %s\ndata: %s\n\n", eventType, pj)
 			if flusher != nil {
 				flusher.Flush()
 			}
 		}
-		writeEvent("response.created", map[string]interface{}{
-			"type": "response.created",
-			"response": map[string]interface{}{
-				"id":     rid,
-				"object": "response",
-				"status": "in_progress",
-				"model":  modelName,
-				"output": []interface{}{},
-			},
-		})
 		ensureMsg = func() {
 			if msgIndex >= 0 {
 				return
@@ -715,8 +741,9 @@ func handleResponses(w http.ResponseWriter, r *http.Request) {
 			gate = newToolFenceGate(emitDelta)
 			onDelta = gate.Push
 		}
-		// 这条路响应头一开始就发了，保活没有锁状态码的代价。
+		// 保活：若尚未开流则先发响应头和 response.created。
 		ka = startKeepalive(func() {
+			ensureStarted()
 			fmt.Fprint(w, ": ping\n\n")
 			if flusher != nil {
 				flusher.Flush()
@@ -813,6 +840,7 @@ func handleResponses(w http.ResponseWriter, r *http.Request) {
 	}
 
 	recordRequest("responses", modelName, prompt, text, toolCalls, res, 200, "", stream)
+	telemetry.Update(telemetryFromResult(res, prompt, !stream))
 	if stream {
 		// 补上闸门扣住、或前缀 diff 跳过的尾巴，再发终态事件。
 		if rest := remainingOf(text, sentText(res, gate)); rest != "" {
@@ -875,6 +903,7 @@ func handleResponses(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	writeTelemetryHeaders(w, telemetryFromResult(res, prompt, true), true)
 	writeJSON(w, 200, map[string]interface{}{
 		"id":         rid,
 		"object":     "response",
