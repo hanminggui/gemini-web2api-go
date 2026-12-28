@@ -1,6 +1,7 @@
 package app
 
 import (
+	"container/list"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -797,6 +798,201 @@ func bindAccountProxy(accountID, proxyID int64) {
 		return
 	}
 	_, _ = getDB().Exec(`UPDATE accounts SET proxy_id=? WHERE id=?`, proxyID, accountID)
+}
+
+const (
+	// sessionAccountTTL aligns sticky session->account affinity with convTTL.
+	sessionAccountTTL = convTTL
+	sessionAccountMax = 4000
+)
+
+type sessionAccountEntry struct {
+	fp        string
+	accountID int64
+	updated   time.Time
+}
+
+// sessionAccountCache is a bounded TTL LRU mapping X-Session-Fingerprint -> accountID.
+type sessionAccountCache struct {
+	mu      sync.Mutex
+	ttl     time.Duration
+	maxSize int
+	entries map[string]*list.Element
+	order   *list.List // front = MRU, back = LRU
+}
+
+func newSessionAccountCache(ttl time.Duration, maxSize int) *sessionAccountCache {
+	return &sessionAccountCache{
+		ttl:     ttl,
+		maxSize: maxSize,
+		entries: make(map[string]*list.Element),
+		order:   list.New(),
+	}
+}
+
+var sessionAccountStore = newSessionAccountCache(sessionAccountTTL, sessionAccountMax)
+
+func (c *sessionAccountCache) Get(fp string) (int64, bool) {
+	fp = strings.TrimSpace(fp)
+	if fp == "" {
+		return 0, false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	el, ok := c.entries[fp]
+	if !ok {
+		return 0, false
+	}
+	entry := el.Value.(*sessionAccountEntry)
+	if c.ttl > 0 && time.Since(entry.updated) > c.ttl {
+		c.order.Remove(el)
+		delete(c.entries, fp)
+		return 0, false
+	}
+	entry.updated = time.Now()
+	c.order.MoveToFront(el)
+	return entry.accountID, true
+}
+
+func (c *sessionAccountCache) Set(fp string, accountID int64) {
+	fp = strings.TrimSpace(fp)
+	if fp == "" || accountID <= 0 {
+		return
+	}
+	now := time.Now()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if el, ok := c.entries[fp]; ok {
+		entry := el.Value.(*sessionAccountEntry)
+		entry.accountID = accountID
+		entry.updated = now
+		c.order.MoveToFront(el)
+		return
+	}
+	el := c.order.PushFront(&sessionAccountEntry{fp: fp, accountID: accountID, updated: now})
+	c.entries[fp] = el
+	if c.maxSize > 0 && len(c.entries) > c.maxSize {
+		// Evict expired entries first, then LRU entries from the back.
+		for cur := c.order.Back(); cur != nil && len(c.entries) > c.maxSize; {
+			prev := cur.Prev()
+			entry := cur.Value.(*sessionAccountEntry)
+			if c.ttl > 0 && now.Sub(entry.updated) > c.ttl {
+				c.order.Remove(cur)
+				delete(c.entries, entry.fp)
+			}
+			cur = prev
+		}
+		for len(c.entries) > c.maxSize {
+			back := c.order.Back()
+			if back == nil {
+				break
+			}
+			entry := back.Value.(*sessionAccountEntry)
+			c.order.Remove(back)
+			delete(c.entries, entry.fp)
+		}
+	}
+}
+
+func (c *sessionAccountCache) Delete(fp string) {
+	fp = strings.TrimSpace(fp)
+	if fp == "" {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if el, ok := c.entries[fp]; ok {
+		c.order.Remove(el)
+		delete(c.entries, fp)
+	}
+}
+
+func (c *sessionAccountCache) Sweep() {
+	if c.ttl <= 0 {
+		return
+	}
+	now := time.Now()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for cur := c.order.Back(); cur != nil; {
+		prev := cur.Prev()
+		entry := cur.Value.(*sessionAccountEntry)
+		if now.Sub(entry.updated) > c.ttl {
+			c.order.Remove(cur)
+			delete(c.entries, entry.fp)
+		}
+		cur = prev
+	}
+}
+
+func (c *sessionAccountCache) Reset() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.entries = make(map[string]*list.Element)
+	c.order = list.New()
+}
+
+func (c *sessionAccountCache) Len() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.entries)
+}
+
+// strictBoundProxyBusy returns true when strict_proxy_binding is enabled and
+// the account's bound proxy is currently cooling down or at rate-limit capacity.
+func strictBoundProxyBusy(a *CookieAccount) bool {
+	if a == nil || !rtCfg().StrictProxyBinding || a.ProxyID <= 0 {
+		return false
+	}
+	proxyMu.RLock()
+	var found *Proxy
+	for i := range proxyCache {
+		if proxyCache[i].ID == a.ProxyID {
+			p := proxyCache[i]
+			found = &p
+			break
+		}
+	}
+	proxyMu.RUnlock()
+	if found == nil || !found.Enabled {
+		// Proxy removed or manually disabled: account is allowed to rebind.
+		return false
+	}
+	if !proxyUsable(*found, time.Now().Unix(), rtCfg().ProxyCooldownMin) {
+		return true
+	}
+	u := slotUsage(found.ID)
+	if (u.LimitConc > 0 && u.Inflight >= u.LimitConc) ||
+		(u.LimitRPM > 0 && u.RPM >= u.LimitRPM) ||
+		(u.LimitRPH > 0 && u.RPH >= u.LimitRPH) {
+		return true
+	}
+	return false
+}
+
+// pickStickyCookieAccount selects a specific enabled, healthy, non-skipped,
+// non-busy account for session affinity and bumps its last_used_at so unbound
+// requests continue round-robin across other accounts.
+func pickStickyCookieAccount(id int64, skip map[int64]bool) (*CookieAccount, bool) {
+	if id <= 0 || skip[id] {
+		return nil, false
+	}
+	pickMu.Lock()
+	defer pickMu.Unlock()
+	var a CookieAccount
+	err := getDB().QueryRow(
+		`SELECT id, label, cookie, status, note, created_at, last_used_at, last_ok_at, last_error, fail_count, proxy_id, authuser
+		 FROM accounts WHERE id=? AND status='enabled'`, id).
+		Scan(&a.ID, &a.Label, &a.Cookie, &a.Status, &a.Note,
+			&a.CreatedAt, &a.LastUsedAt, &a.LastOkAt, &a.LastError, &a.FailCount, &a.ProxyID, &a.AuthUser)
+	if err != nil {
+		return nil, false
+	}
+	if a.FailCount > 0 || strictBoundProxyBusy(&a) {
+		return nil, false
+	}
+	_, _ = getDB().Exec(`UPDATE accounts SET last_used_at=? WHERE id=?`, time.Now().Unix(), a.ID)
+	return &a, true
 }
 
 // accountDisplayName 面板/记录里显示的账号名，没填标签就用 #id。

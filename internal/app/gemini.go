@@ -116,6 +116,10 @@ type ModelConfig struct {
 	// PinAccountID forces the request onto one cookie-pool account (no fallback to
 	// others). Required to continue a conversation, which lives in that account.
 	PinAccountID int64
+	// SessionFP is the caller's sticky session fingerprint (X-Session-Fingerprint
+	// with fallback to X-Session-ID), used for sticky account affinity and
+	// cross-tenant conversation isolation.
+	SessionFP string
 	// Cont, when set, sends this request as the next turn of an existing Gemini
 	// conversation (used for video extension: "reply to the video").
 	Cont *ConvRef
@@ -1208,6 +1212,9 @@ func streamGenerateOnce(prompt, latest string, mc ModelConfig, pending []pending
 			recordProxyResult(picked.ID, true, "")
 		}
 		markCookieByStatus(cookieID, 200, "")
+		if mc.SessionFP != "" && cookieID > 0 && mc.PinAccountID == 0 {
+			sessionAccountStore.Set(mc.SessionFP, cookieID)
+		}
 		result := &StreamResult{
 			Emitted:          tracker.emitted,
 			EmittedReasoning: rtracker.emitted,

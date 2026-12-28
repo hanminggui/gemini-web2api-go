@@ -502,6 +502,7 @@ type geminiCall struct {
 	prompt       string
 	latest       string
 	requestScope string
+	sessionFP    string
 }
 
 func prepareGemini(w http.ResponseWriter, r *http.Request, model string) (*geminiCall, bool) {
@@ -534,16 +535,18 @@ func prepareGemini(w http.ResponseWriter, r *http.Request, model string) (*gemin
 		writeGeminiError(w, 400, "contents is empty")
 		return nil, false
 	}
+	sessionFP := sessionFingerprint(r)
+	modelCfg.SessionFP = sessionFP
 	return &geminiCall{req: req, modelName: modelName, modelCfg: modelCfg, messages: messages,
 		tools: tools, toolChoice: toolChoice, images: images, prompt: prompt, latest: latest,
-		requestScope: conversationRequestScope(r, "", "")}, true
+		requestScope: conversationRequestScope(r, "", ""), sessionFP: sessionFP}, true
 }
 
 // run 调上游；多轮开关的分流跟 /v1/chat/completions 一致。
 func (g *geminiCall) run(onDelta, onReasoning func(string)) (string, []ToolCall, *StreamResult, error) {
 	if rtCfg().MultiTurn && len(g.images) == 0 && g.modelCfg.Tool == 0 {
 		return callGeminiConv(g.messages, g.modelCfg, g.tools, g.toolChoice, onDelta, onReasoning,
-			conversationOptions{requestScope: g.requestScope, normalizeToolIDs: true})
+			conversationOptions{requestScope: g.requestScope, sessionFP: g.sessionFP, normalizeToolIDs: true})
 	}
 	return callGemini(g.prompt, g.latest, g.modelCfg, g.tools, g.images, onDelta, onReasoning)
 }

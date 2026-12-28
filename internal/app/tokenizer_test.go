@@ -104,8 +104,12 @@ func TestCountTokensLongRunIsFast(t *testing.T) {
 	}
 	t0 := time.Now()
 	n := countTokens(strings.Repeat("a", 200000))
-	if d := time.Since(t0); d > 3*time.Second {
-		t.Errorf("20 万个 a 数了 %v", d)
+	limit := 3 * time.Second
+	if raceDetectorEnabled {
+		limit = 15 * time.Second
+	}
+	if d := time.Since(t0); d > limit {
+		t.Errorf("20 万个 a 数了 %v（上限 %v）", d, limit)
 	}
 	if n < 24000 || n > 26000 { // 整段数是 25000
 		t.Errorf("20 万个 a 数出 %d 个 token", n)

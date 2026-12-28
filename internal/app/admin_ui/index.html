@@ -1314,6 +1314,8 @@ const RT_GROUPS = [
         hint: '走网页端原生「临时对话」（inner[45]=1）：会话压根不进账号的会话列表、不用于训练，比「自动删网页会话」更干净，还省掉那次删除请求。只登录态有意义；开了「服务端多轮续接」时不生效（临时对话不留列表，多轮要靠服务端留会话）' },
       { k: 'multi_turn', label: '服务端多轮续接', type: 'bool',
         hint: '按完整历史匹配会话，命中后复用原账号，只发送全部新增消息。支持 function calling 和多条工具结果；图片输入、媒体模型不生效。保持历史、模型和工具配置稳定。会话状态保存在内存，空闲 90 分钟或重启后重建。续接命中不代表 Google 模型缓存命中。默认关' },
+      { k: 'multi_turn_tool_max_turns', label: '多轮工具软重建轮数', type: 'int', min: 0, max: 1000,
+        hint: '带 tools 的服务端多轮会话连续续接达到该轮数后，自动退役旧会话并透明重建新会话、重锚完整 tools 定义，同时保持在同一粘性账号上，避免长对话丢失工具调用能力。0=关闭，默认 10' },
       { k: 'report_cached_tokens', label: '缓存上报开关', type: 'bool',
         hint: '开启后在多轮续接命中时向客户端上报缓存命中 token 数；关闭则彻底不上报（cached_tokens=0 或省略字段）。默认开' },
       { k: 'cached_tokens_scale', label: '缓存率系数 (0.0-1.0)', type: 'number', min: 0, max: 1,

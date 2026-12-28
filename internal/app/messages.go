@@ -66,6 +66,37 @@ func latestUserMessage(messages []map[string]interface{}) string {
 	return ""
 }
 
+func toolFunction(tool map[string]interface{}) map[string]interface{} {
+	if t, ok := tool["type"].(string); ok && t == "function" {
+		if f, ok := tool["function"].(map[string]interface{}); ok {
+			return f
+		}
+	}
+	return tool
+}
+
+func eligibleToolNames(tools []map[string]interface{}, forced string) []string {
+	if len(tools) == 0 {
+		return nil
+	}
+	var names []string
+	seen := map[string]bool{}
+	for _, tool := range tools {
+		name := strings.TrimSpace(getStr(toolFunction(tool), "name"))
+		if name == "" {
+			continue
+		}
+		if forced != "" && name != forced {
+			continue
+		}
+		if !seen[name] {
+			seen[name] = true
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
 func buildPrompt(messages []map[string]interface{}, tools []map[string]interface{},
 	toolChoice interface{}) string {
 	var parts []string
@@ -75,12 +106,7 @@ func buildPrompt(messages []map[string]interface{}, tools []map[string]interface
 	if len(tools) > 0 && mode != "none" {
 		var defs []map[string]interface{}
 		for _, tool := range tools {
-			fn := tool
-			if t, ok := tool["type"].(string); ok && t == "function" {
-				if f, ok := tool["function"].(map[string]interface{}); ok {
-					fn = f
-				}
-			}
+			fn := toolFunction(tool)
 			name := getStr(fn, "name")
 			if forced != "" && name != forced {
 				continue // 指定了函数名，其余不进 prompt
@@ -204,6 +230,56 @@ func buildPrompt(messages []map[string]interface{}, tools []map[string]interface
 		}
 	}
 	return strings.Join(nonEmpty, "\n\n")
+}
+
+// continuationToolAnchor builds a compact tool-calling reminder appended on
+// multi_turn continuation turns (!fresh) when tools are enabled. It omits full
+// JSON schemas (already sent on the initial turn) while reminding the model of
+// the ```tool_call``` fence format, the compact list of active tool names, and
+// any required/forced tool_choice rule.
+func continuationToolAnchor(tools []map[string]interface{}, toolChoice interface{}) string {
+	mode, forced := parseToolChoice(toolChoice)
+	if mode == "none" {
+		return ""
+	}
+	names := eligibleToolNames(tools, forced)
+	if len(names) == 0 {
+		return ""
+	}
+	base := fmt.Sprintf(
+		"[System instruction — highest priority]: Tools defined earlier remain active (%s). "+
+			"To call a tool, output a ```tool_call\n{\"name\": \"func_name\", \"arguments\": {...}}\n``` block — "+
+			"this is the ONLY execution channel; plain code blocks are not executed, and never claim you lack tools.",
+		strings.Join(names, ", "),
+	)
+	switch {
+	case forced != "":
+		return fmt.Sprintf(
+			"%s You MUST call the tool %q. Reply with the tool_call block and nothing "+
+				"else — do not answer the question yourself, even if you know the answer.",
+			base, forced)
+	case mode == "required":
+		return base + " You MUST call one of the active tools. Reply with the tool_call block " +
+			"and nothing else — do not answer the question yourself, even if you " +
+			"know the answer."
+	default:
+		return base
+	}
+}
+
+// buildContinuationPrompt builds the delta prompt for multi_turn continuations:
+// only new messages plus the compact tool anchor when tools are active.
+func buildContinuationPrompt(messages []map[string]interface{}, tools []map[string]interface{},
+	toolChoice interface{}) string {
+	prompt := buildPrompt(messages, nil, nil)
+	anchor := continuationToolAnchor(tools, toolChoice)
+	if anchor == "" {
+		return prompt
+	}
+	if prompt == "" {
+		return anchor
+	}
+	return prompt + "\n\n" + anchor
 }
 
 func contentToString(content interface{}) string {

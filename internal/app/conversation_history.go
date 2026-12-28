@@ -12,7 +12,23 @@ import (
 
 type conversationOptions struct {
 	requestScope     string
+	sessionFP        string
 	normalizeToolIDs bool // Gemini permits clients to omit call/result IDs.
+}
+
+// sessionFingerprint extracts the sticky session identifier forwarded by
+// probe-shield (X-Session-Fingerprint), falling back to X-Session-ID.
+func sessionFingerprint(r *http.Request) string {
+	if r == nil {
+		return ""
+	}
+	if fp := strings.TrimSpace(r.Header.Get("X-Session-Fingerprint")); fp != "" {
+		return fp
+	}
+	if sid := strings.TrimSpace(r.Header.Get("X-Session-ID")); sid != "" {
+		return sid
+	}
+	return ""
 }
 
 // conversationRequestScope separates local continuation state. prompt_cache_key
@@ -32,7 +48,7 @@ func conversationRequestScope(r *http.Request, promptCacheKey, user string) stri
 	for _, action := range []string{":generateContent", ":streamGenerateContent"} {
 		path = strings.TrimSuffix(path, action)
 	}
-	b, _ := json.Marshal([]string{path, credential, promptCacheKey, user})
+	b, _ := json.Marshal([]string{path, credential, promptCacheKey, user, sessionFingerprint(r)})
 	return hashStr(string(b))
 }
 
@@ -140,12 +156,13 @@ func convScopeKey(mc ModelConfig, tools []map[string]interface{}, choice interfa
 	mode, forced := parseToolChoice(choice)
 	b, _ := json.Marshal(struct {
 		Version              int
-		Caller, Model        string
+		Caller, SessionFP    string
+		Model                string
 		Mode, Thinking, Tool int
 		Account              int64
 		Tools                []map[string]interface{}
 		ToolMode, ForcedTool string
-	}{1, requestScope, mc.HexID, mc.Mode, mc.thinkWire(), mc.Tool, mc.PinAccountID, tools, mode, forced})
+	}{1, requestScope, mc.SessionFP, mc.HexID, mc.Mode, mc.thinkWire(), mc.Tool, mc.PinAccountID, tools, mode, forced})
 	return hashStr(string(b))
 }
 

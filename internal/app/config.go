@@ -44,6 +44,9 @@ type Config struct {
 	MaxPromptBytes int `json:"max_prompt_bytes"`
 	// 是否走 Gemini 原生 conversation_id 服务端多轮。默认 false，见 conversation.go。
 	MultiTurn bool `json:"multi_turn"`
+	// 带 tools 的 multi_turn 会话达到该轮数后自动退役旧 cid 并透明软重建新会话
+	// （重锚完整 tools schema 且粘性复用原账号），避免长对话丢失工具调用能力。0=关闭，默认 10。
+	MultiTurnToolMaxTurns int `json:"multi_turn_tool_max_turns"`
 	// 出完结果是否自动删掉 gemini.google.com 上留下的这条会话（#19，rpc GzXR5e）。
 	// 只登录态生效（删除要 XSRF）；异步 best-effort，删失败只记日志不影响响应。默认 false。
 	AutoDeleteConversation bool `json:"auto_delete_conversation"`
@@ -131,6 +134,7 @@ func defaultConfig() Config {
 		// 135,990 字节各 1/3，141,920 字节各 1/3。取 128000 留一点余量。
 		MaxPromptBytes:         128000,
 		MultiTurn:              false,
+		MultiTurnToolMaxTurns:  10,
 		AutoDeleteConversation: false,
 		AnonFirst:              false,
 		TemporaryChat:          false,

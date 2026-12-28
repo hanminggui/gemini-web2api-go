@@ -110,6 +110,10 @@ func coolingAccounts(mc ModelConfig) (map[int64]bool, time.Duration) {
 // 池里有号但全被跳过时报 *ModelDowngradedError，而不是返回 nil 让请求退成匿名：
 // 匿名对登录模型同样是降级，那正是开 strict_model 想避免的。
 func pickAccountForModel(mc ModelConfig, exclude map[int64]bool) (*CookieAccount, map[int64]bool, error) {
+	return pickAccountForModelPrefer(mc, exclude, 0)
+}
+
+func pickAccountForModelPrefer(mc ModelConfig, exclude map[int64]bool, preferAccountID int64) (*CookieAccount, map[int64]bool, error) {
 	skip := map[int64]bool{}
 	for id := range exclude {
 		skip[id] = true
@@ -120,6 +124,26 @@ func pickAccountForModel(mc ModelConfig, exclude map[int64]bool) (*CookieAccount
 		cooling, soonest = coolingAccounts(mc)
 		for id := range cooling {
 			skip[id] = true
+		}
+	}
+	if mc.PinAccountID == 0 {
+		pref := preferAccountID
+		if pref <= 0 && mc.SessionFP != "" {
+			if stickyID, ok := sessionAccountStore.Get(mc.SessionFP); ok {
+				pref = stickyID
+			}
+		}
+		if pref > 0 {
+			if a, ok := pickStickyCookieAccount(pref, skip); ok {
+				return a, skip, nil
+			}
+		}
+	}
+	if rtCfg().StrictProxyBinding {
+		if a, ok := pickCookieAccountWhere(skip, func(a *CookieAccount) bool {
+			return !strictBoundProxyBusy(a)
+		}); ok {
+			return a, skip, nil
 		}
 	}
 	if a, ok := pickCookieAccountExcept(skip); ok {

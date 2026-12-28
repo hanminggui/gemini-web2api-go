@@ -55,6 +55,9 @@ type RuntimeConfig struct {
 	// 默认 false（保持现有"每轮拼全量 prompt"行为）。实测多轮不放大上下文窗口，只让长
 	// 对话不撞单请求墙——对 Codex 这类长会话有用，对"喂长文档"没用。
 	MultiTurn bool `json:"multi_turn"`
+	// MultiTurnToolMaxTurns：带 tools 的 multi_turn 会话达到该轮数后自动退役旧 cid 并
+	// 透明软重建新会话、重锚完整 tools 定义并复用原粘性账号。0 = 关闭，默认 10。
+	MultiTurnToolMaxTurns int `json:"multi_turn_tool_max_turns"`
 	// 出完结果自动删掉 gemini.google.com 上的这条会话（#19）。只登录态生效。默认 false。
 	AutoDeleteConversation bool `json:"auto_delete_conversation"`
 	// 匿名优先（#20）：不需要登录态能力的请求（纯文本、非思考、无工具、无图）走匿名、
@@ -135,7 +138,8 @@ func initRuntimeConfig() {
 		FallbackAnon:       cfg.FallbackAnon,
 		GeminiBLAuto:       cfg.GeminiBLAuto,
 		MaxPromptBytes:     cfg.MaxPromptBytes,
-		MultiTurn:          cfg.MultiTurn,
+		MultiTurn:             cfg.MultiTurn,
+		MultiTurnToolMaxTurns: cfg.MultiTurnToolMaxTurns,
 
 		AutoDeleteConversation: cfg.AutoDeleteConversation,
 		AnonFirst:              cfg.AnonFirst,
@@ -227,6 +231,7 @@ func validateRuntimeConfig(c RuntimeConfig) error {
 		{"retention_days", c.RetentionDays, 1, 3650},
 		{"proxy_cooldown_min", c.ProxyCooldownMin, 0, 10080},
 		{"max_prompt_bytes", c.MaxPromptBytes, 0, 10000000},
+		{"multi_turn_tool_max_turns", c.MultiTurnToolMaxTurns, 0, 1000},
 		{"strict_model_cooldown_min", c.StrictModelCooldownMin, 0, 10080},
 		{"stream_keepalive_sec", c.StreamKeepaliveSec, 0, 300},
 		{"stream_idle_timeout_sec", c.StreamIdleTimeoutSec, 0, 600},

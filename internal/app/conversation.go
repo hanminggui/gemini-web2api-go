@@ -129,6 +129,7 @@ func convSweep() {
 	for _, st := range expired {
 		convRetire(st, convExpiredWhy())
 	}
+	sessionAccountStore.Sweep()
 }
 
 func convExpiredWhy() string {
@@ -619,6 +620,65 @@ func streamGenerateConv(prompt string, mc ModelConfig, conv *convState,
 	return &StreamResult{ProxyID: p.ID, ProxyName: p.Name, AccountID: conv.accountID}, lastErr
 }
 
+// runFreshConvAttempt starts a fresh upstream conversation with account selection
+// (preferring preferAccountID / sticky session account when PinAccountID == 0)
+// and standard XSRF / strict_model retry-on-another-account handling.
+func runFreshConvAttempt(prompt string, mc ModelConfig, preferAccountID int64,
+	onDelta, onReasoning func(string)) (*convState, *StreamResult, error) {
+	exclude := map[int64]bool{}
+	var conv *convState
+	var res *StreamResult
+	var err error
+	for try := 0; try < maxCookieTries; try++ {
+		conv = &convState{}
+		// 有 cookie 池就用登录号（能力更全），否则匿名（首轮就地拿 session cookie）。
+		// #20 匿名优先：模型不需要登录态时不占号（多轮已被 gate 限成无图无工具，附件
+		// 恒无，所以第二个参数传 false）。必须在调用前短路：挑号会更新
+		// last_used_at，调了不用等于白占一轮。
+		if !anonFirstEligible(mc, false) || tokensExceed(prompt, freeContextTokens) {
+			a, _, perr := pickAccountForModelPrefer(mc, skipFreeAccountsFor(prompt, exclude), preferAccountID)
+			if perr != nil {
+				// 换号时已经没号可挑：上一个号是取不到 XSRF，就报它，别说成降级
+				var unusable *convAccountUnusableError
+				if try > 0 && errors.As(err, &unusable) {
+					break
+				}
+				// 上一个号是免费号、正文超了它的上限：报这个超长
+				var ptl *PromptTooLongError
+				if try > 0 && errors.As(err, &ptl) {
+					break
+				}
+				var last *ModelDowngradedError
+				if try > 0 && errors.As(err, &last) {
+					// 换号时已经没号可挑：报上一个号真实的降级，补上解冻时间
+					last.RetryAfter = perr.(*ModelDowngradedError).RetryAfter
+					break
+				}
+				return conv, &StreamResult{}, perr
+			}
+			if a != nil {
+				conv.cookie = a.Cookie
+				conv.sapisid = extractSAPISID(a.Cookie)
+				conv.isLogin = true
+				conv.accountID = a.ID
+				conv.authuser = a.AuthUser
+				conv.proxyID = a.ProxyID
+			}
+		}
+		res, err = runConversationTurn(prompt, mc, conv, onDelta, onReasoning)
+		// 新会话的号取不到 XSRF（convXSRF 里已记过失败）：排除它，换下一个号。
+		var unusable *convAccountUnusableError
+		if errors.As(err, &unusable) && unusable.AccountID > 0 {
+			exclude[unusable.AccountID] = true
+			continue
+		}
+		if !retryOnAnotherAccount(res, err, mc, exclude) {
+			break
+		}
+	}
+	return conv, res, err
+}
+
 // callGeminiConv 是多轮开启时的入口：按历史前缀识别续接。
 //   - 命中已知历史前缀 → 发全部新增消息（user 或 tool 结果），历史留服务端。
 //   - 没命中 → 新建会话，首轮发全量拼接的历史（含 tools 指令，把当前上下文交给服务端）。
@@ -633,18 +693,37 @@ func callGeminiConv(messages []map[string]interface{}, mc ModelConfig,
 	if len(options) > 0 {
 		opt = options[0]
 	}
+	sessionFP := opt.sessionFP
+	if sessionFP == "" {
+		sessionFP = mc.SessionFP
+	} else if mc.SessionFP == "" {
+		mc.SessionFP = sessionFP
+	}
 	scope := convScopeKey(mc, tools, toolChoice, opt.requestScope)
 	conv, prefixLen := convTake(convPrefixKeys(messages, scope, opt.normalizeToolIDs))
+
+	var preferAccountID int64
+	if conv != nil && len(tools) > 0 {
+		if maxTurns := rtCfg().MultiTurnToolMaxTurns; maxTurns > 0 && conv.turn >= maxTurns {
+			logf("[conv] 工具多轮会话 %s 已达 %d 轮（上限 %d），退役旧会话并透明软重建（粘性账号 #%d）",
+				conv.cid, conv.turn, maxTurns, conv.accountID)
+			preferAccountID = conv.accountID
+			convRetire(conv, fmt.Sprintf("工具多轮达到 %d 轮，软重建会话", maxTurns))
+			conv = nil
+			prefixLen = 0
+		}
+	}
 	fresh := conv == nil
 
 	var prompt string
 	if fresh {
-		// 首轮带上 tools 指令：模型要靠它知道怎么吐 tool_call 围栏，续接轮不再重发
-		//（指令已在服务端首轮历史里）。
+		// 首轮带上完整的 tools 定义与格式指令：模型要靠它知道可用工具和 tool_call 围栏。
 		prompt, _ = messagesToPrompt(messages, tools, toolChoice)
 		logf("[conv] 新会话，首轮发 %d 字节（tools=%d）", len(prompt), len(tools))
 	} else {
-		prompt = buildPrompt(messages[prefixLen:], nil, nil)
+		// 续接轮不再重发完整的 Available tools JSON 定义，只在末尾追加精简的
+		// tool_call 通道锚定提醒、可用工具名列表与 tool_choice 约束。
+		prompt = buildContinuationPrompt(messages[prefixLen:], tools, toolChoice)
 		logf("[conv] 续接命中 turn=%d，只发 %d 字节（新增 %d 条消息，历史留服务端）", conv.turn, len(prompt), len(messages)-prefixLen)
 	}
 	// 多轮不转附件，正文超过硬上限就报错。挑号之前判，免得白占一个号。
@@ -655,56 +734,15 @@ func callGeminiConv(messages []map[string]interface{}, mc ModelConfig,
 
 	// strict_model 换号只对新会话做：续接的会话绑死在原来的号上，降级了只记冷却、
 	// 报错作废这路会话，客户端重试时当新会话全量重发，自然挑到别的号。
-	exclude := map[int64]bool{}
 	var res *StreamResult
 	var err error
-	for try := 0; try < maxCookieTries; try++ {
-		if fresh {
-			conv = &convState{}
-			// 有 cookie 池就用登录号（能力更全），否则匿名（首轮就地拿 session cookie）。
-			// #20 匿名优先：模型不需要登录态时不占号（多轮已被 gate 限成无图无工具，附件
-			// 恒无，所以第二个参数传 false）。必须在调用前短路：挑号会更新
-			// last_used_at，调了不用等于白占一轮。
-			if !anonFirstEligible(mc, false) || tokensExceed(prompt, freeContextTokens) {
-				a, _, perr := pickAccountForModel(mc, skipFreeAccountsFor(prompt, exclude))
-				if perr != nil {
-					// 换号时已经没号可挑：上一个号是取不到 XSRF，就报它，别说成降级
-					var unusable *convAccountUnusableError
-					if try > 0 && errors.As(err, &unusable) {
-						break
-					}
-					// 上一个号是免费号、正文超了它的上限：报这个超长
-					var ptl *PromptTooLongError
-					if try > 0 && errors.As(err, &ptl) {
-						break
-					}
-					var last *ModelDowngradedError
-					if try > 0 && errors.As(err, &last) {
-						// 换号时已经没号可挑：报上一个号真实的降级，补上解冻时间
-						last.RetryAfter = perr.(*ModelDowngradedError).RetryAfter
-						break
-					}
-					return "", nil, &StreamResult{}, perr
-				}
-				if a != nil {
-					conv.cookie = a.Cookie
-					conv.sapisid = extractSAPISID(a.Cookie)
-					conv.isLogin = true
-					conv.accountID = a.ID
-					conv.authuser = a.AuthUser
-					conv.proxyID = a.ProxyID
-				}
-			}
-		}
+	if fresh {
+		conv, res, err = runFreshConvAttempt(prompt, mc, preferAccountID, onDelta, onReasoning)
+	} else {
 		res, err = runConversationTurn(prompt, mc, conv, onDelta, onReasoning)
-		// 新会话的号取不到 XSRF（convXSRF 里已记过失败）：排除它，换下一个号。
-		var unusable *convAccountUnusableError
-		if fresh && errors.As(err, &unusable) && unusable.AccountID > 0 {
-			exclude[unusable.AccountID] = true
-			continue
-		}
-		if !retryOnAnotherAccount(res, err, mc, exclude) || !fresh {
-			break
+		if err != nil {
+			exclude := map[int64]bool{}
+			retryOnAnotherAccount(res, err, mc, exclude)
 		}
 	}
 	if err != nil {
@@ -752,13 +790,61 @@ func callGeminiConv(messages []map[string]interface{}, mc ModelConfig,
 			logf("[conv] 让模型重写 tool_call 的那一轮没成：%v", retryErr)
 		}
 	}
+	// If a continuation turn (!fresh) still has only an unparseable tool_call
+	// after same-conversation repair, retire the drifted cid and transparently
+	// roll over to a fresh cid with full history + full tools schema on the
+	// same sticky account.
+	retiredForRollover := false
+	if text == "" && len(toolCalls) == 0 && dropped != "" && !fresh && len(tools) > 0 {
+		fullPrompt, _ := messagesToPrompt(messages, tools, toolChoice)
+		if len(fullPrompt) <= promptInlineMaxBytes {
+			prevAcct := conv.accountID
+			logf("[conv] 续接会话 %s 解析 tool_call 持续失败，退役旧会话并透明软重建（粘性账号 #%d）", conv.cid, prevAcct)
+			convRetire(conv, "续接回复里只有解析不了的 tool_call，软重建会话")
+			retiredForRollover = true
+			if rollConv, rollRes, rollErr := runFreshConvAttempt(fullPrompt, mc, prevAcct, nil, nil); rollErr == nil {
+				rollText := extractResponseText(rollRes.Raw)
+				rollText, rollCalls, rollDropped := parseToolCallsDiag(rollText)
+				if len(rollRes.Artifacts) > 0 {
+					rollText = appendArtifactMarkdown(rollText, rollRes.Artifacts)
+				}
+				if res != nil && res.EmittedReasoning != "" {
+					rollRes.Reasoning = res.Reasoning
+					rollRes.EmittedReasoning = res.EmittedReasoning
+				}
+				if res != nil {
+					rollRes.TotalMs += res.TotalMs
+				}
+				conv = rollConv
+				fresh = true
+				prefixLen = 0
+				if rollText != "" || len(rollCalls) > 0 {
+					text, toolCalls, dropped, res = rollText, rollCalls, rollDropped, rollRes
+				} else {
+					if rollDropped != "" {
+						dropped = rollDropped
+					}
+					res = rollRes
+					retiredForRollover = false
+				}
+			} else {
+				logf("[conv] 软重建会话失败：%v", rollErr)
+				convRetire(rollConv, "软重建会话失败")
+			}
+		}
+	}
 	if text == "" && len(toolCalls) == 0 && dropped != "" {
-		convRetire(conv, "回复里只有解析不了的 tool_call")
+		if !retiredForRollover {
+			convRetire(conv, "回复里只有解析不了的 tool_call")
+		}
 		return "", nil, res, fmt.Errorf("upstream reply had only an unparseable tool_call block (%s; raw %d bytes)", dropped, len(res.Raw))
 	}
 	if text == "" && len(toolCalls) == 0 {
 		convRetire(conv, "回复没有内容")
 		return "", nil, res, fmt.Errorf("upstream returned no content frame (raw %d bytes)", len(res.Raw))
+	}
+	if sessionFP != "" && conv != nil && conv.accountID > 0 && mc.PinAccountID == 0 {
+		sessionAccountStore.Set(sessionFP, conv.accountID)
 	}
 	if !fresh && prefixLen > 0 && res != nil {
 		fullPrompt, _ := messagesToPrompt(rawMessages, tools, toolChoice)
