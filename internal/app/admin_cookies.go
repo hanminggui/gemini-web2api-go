@@ -71,6 +71,7 @@ func cookieAcctView(a CookieAccount) map[string]interface{} {
 		"proxy_id":     a.ProxyID,
 		"proxy_name":   proxyNameByID(a.ProxyID),
 		"authuser":     a.AuthUser,
+		"chat_memory":  a.ChatMemory,
 	}
 }
 
@@ -182,6 +183,31 @@ func handleAdminCookieItem(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			writeJSON(w, 404, map[string]string{"error": "account not found"})
+			return
+		}
+		if action == "memory" {
+			var p struct {
+				Enabled *bool `json:"enabled"`
+			}
+			body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+			if len(strings.TrimSpace(string(body))) > 0 {
+				if err := json.Unmarshal(body, &p); err != nil {
+					writeJSON(w, 400, map[string]string{"error": "bad json"})
+					return
+				}
+			}
+			enabled := false
+			if p.Enabled != nil {
+				enabled = *p.Enabled
+			}
+			a := accountByID(id)
+			if a == nil {
+				writeJSON(w, 404, map[string]string{"error": "account not found"})
+				return
+			}
+			res := setAccountMemory(*a, enabled)
+			logf("[cookies] 账号 #%d 会话记忆设置 enabled=%v ok=%v detail=%q", id, enabled, res.OK, res.Detail)
+			writeJSON(w, 200, res)
 			return
 		}
 		if action != "toggle" {
@@ -371,6 +397,43 @@ func handleAdminCookieCheckAll(w http.ResponseWriter, r *http.Request) {
 	logf("[cookies] 一键检测 %d 个号：有效 %d / 失效 %d / 检测不了 %d", len(results), valid, dead, len(results)-valid-dead)
 	writeJSON(w, 200, map[string]interface{}{
 		"results": results, "valid": valid, "dead": dead, "unknown": len(results) - valid - dead,
+	})
+}
+
+// handleAdminCookieDisableMemoryAll — POST /admin/api/cookies/disable-memory-all
+// body（可选）: {"ids":[1,2], "only_enabled": true}
+// 默认对池内全部带 cookie 的账号按顺序逐个关闭「使用会话记忆记住你」。
+func handleAdminCookieDisableMemoryAll(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, 405, map[string]string{"error": "method not allowed"})
+		return
+	}
+	var req struct {
+		IDs         []int64 `json:"ids"`
+		OnlyEnabled bool    `json:"only_enabled"`
+	}
+	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	if err != nil {
+		writeJSON(w, 400, map[string]string{"error": "bad body"})
+		return
+	}
+	if len(strings.TrimSpace(string(body))) > 0 {
+		if err := json.Unmarshal(body, &req); err != nil {
+			writeJSON(w, 400, map[string]string{"error": "bad json: " + err.Error()})
+			return
+		}
+	}
+	results := disableAllAccountsMemory(req.IDs, req.OnlyEnabled)
+	okCount := 0
+	for _, res := range results {
+		if res.OK {
+			okCount++
+		}
+	}
+	failedCount := len(results) - okCount
+	logf("[cookies] 批量关闭会话记忆 %d 个号：成功 %d / 失败 %d", len(results), okCount, failedCount)
+	writeJSON(w, 200, map[string]interface{}{
+		"total": len(results), "ok": okCount, "failed": failedCount, "results": results,
 	})
 }
 

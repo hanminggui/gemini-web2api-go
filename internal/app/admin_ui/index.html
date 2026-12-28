@@ -929,6 +929,7 @@ const pages = {
             ${deadN > 0 ? '<span class="badge fail" style="margin-right:8px" title="' + t('这些号鉴权在失败，多半 cookie 过期了，建议用 Firefox 重新导出') + '">' + deadN + ' ' + t('疑似失效') + '</span>' : ''}
             <span class="badge ${data.enabled > 0 ? 'ok' : 'muted'}" style="margin-right:8px">${LANG === 'en' ? (data.enabled || 0) + ' active / ' + (data.total || 0) + ' total' : (data.enabled || 0) + ' 启用 / ' + (data.total || 0) + ' 共'}</span>
             <button class="btn muted" style="margin-right:8px" onclick="checkAllCookieAccts(this)" title="对每个号抓一次 /app 看登录态，不发对话、不耗额度">一键检测</button>
+            <button class="btn muted" style="margin-right:8px" onclick="disableAllMemoryAccts(this)" title="逐个关闭池内账号「使用会话记忆记住你」个性化开关（不影响聊天历史记录）">一键关记忆</button>
             <button class="btn muted" style="margin-right:8px" onclick="deleteDeadCookieAccts()" title="删除自动停用的号，和检测判为失效的号；删除前会列出来让你确认">删除已失效</button>
             <button class="btn" onclick="addCookieAcct()">+ 导入 Cookie</button>
           </span>
@@ -948,13 +949,13 @@ const pages = {
         <div class="table-scroll">
           <table>
             <colgroup>
-              <col style="width:48px"><col style="width:160px"><col style="width:80px">
-              <col style="width:150px"><col style="width:92px"><col style="width:64px">
-              <col style="width:150px"><col><col style="width:150px">
+              <col style="width:48px"><col style="width:150px"><col style="width:80px">
+              <col style="width:76px"><col style="width:150px"><col style="width:86px"><col style="width:56px">
+              <col style="width:140px"><col><col style="width:190px">
             </colgroup>
             <thead><tr>
               <th class="nw">ID</th><th class="nw">标签</th><th class="nw">状态</th>
-              <th class="nw">关键 Cookie</th><th class="nw">SAPISID</th><th class="nw">失败</th>
+              <th class="nw">记忆</th><th class="nw">关键 Cookie</th><th class="nw">SAPISID</th><th class="nw">失败</th>
               <th class="nw">最近成功</th><th>最近错误</th><th class="nw">操作</th>
             </tr></thead>
             <tbody>${items.map(a => `
@@ -966,6 +967,11 @@ const pages = {
                   : a.health === 'disabled' ? '<span class="badge muted">禁用</span>'
                   : a.health === 'unknown' ? '<span class="badge warn" title="还没成功用过，点「检测」确认">待检测</span>'
                   : '<span class="badge ok">正常</span>'
+                }</td>
+                <td class="nw">${
+                  a.chat_memory === 0 ? '<span class="badge ok" title="已通过 L5adhe 关闭「使用会话记忆记住你」">已关</span>'
+                  : a.chat_memory === 1 ? '<span class="badge warn" title="已记录为开启「使用会话记忆记住你」">已开</span>'
+                  : '<span class="badge muted" title="尚未通过面板操作或同步状态">未知</span>'
                 }</td>
                 <td class="nw" title="${LANG === 'en' ? 'Total ' + a.cookie_count + ' cookies, key items: ' + (a.key_cookies||[]).join(' / ') : '共 ' + a.cookie_count + ' 个 cookie，关键项：' + (a.key_cookies||[]).join(' / ')}">
                   <span class="badge ${a.has_1psidts && a.has_osid ? 'ok' : 'warn'}">${(a.key_cookies||[]).length}/10 项</span>
@@ -980,12 +986,13 @@ const pages = {
                   <span class="actions">
                     <button class="btn muted" onclick="checkCookieAcct(${a.id}, this)">检测</button>
                     <button class="btn muted" onclick="rotateCookieAcct(${a.id}, this)">保活</button>
+                    <button class="btn muted" onclick="setCookieAcctMemory(${a.id}, false, this)" title="关闭「使用会话记忆记住你」（不影响聊天历史）">关记忆</button>
                     <button class="btn muted" onclick="toggleCookieAcct(${a.id})">${a.status === 'enabled' ? '禁用' : '启用'}</button>
                     <button class="btn muted" onclick="editCookieAcct(${a.id}, ${JSON.stringify(a.label || '').replace(/"/g, '&quot;')}, ${JSON.stringify(a.note || '').replace(/"/g, '&quot;')}, ${a.authuser || 0}, ${a.proxy_id || 0})">编辑</button>
                     <button class="btn danger" onclick="delCookieAcct(${a.id})">删除</button>
                   </span>
                 </td>
-              </tr>`).join('') || '<tr><td colspan="9" class="empty">Cookie 池是空的。点「+ 导入 Cookie」加一个登录态账号。</td></tr>'}
+              </tr>`).join('') || '<tr><td colspan="10" class="empty">Cookie 池是空的。点「+ 导入 Cookie」加一个登录态账号。</td></tr>'}
             </tbody>
           </table>
         </div>
@@ -1524,6 +1531,68 @@ async function delProxy(id) {
   await api('api/proxies/' + id, { method: 'DELETE' });
   flash('已删除');
   await refreshPage();
+}
+
+// 逐个关闭池内所有账号的「使用会话记忆记住你」（L5adhe field 78=0，不动聊天历史）。
+async function disableAllMemoryAccts(btn) {
+  const ok = await modalConfirm({
+    title: '一键关闭会话记忆',
+    desc: '将按顺序逐个关闭池内账号的「使用会话记忆记住你」个性化开关（仅修改个性化记忆，不会删除或关闭聊天历史记录）。确定继续？',
+    confirmText: '开始关闭',
+  });
+  if (!ok) return;
+  const old = btn.textContent;
+  btn.textContent = t('处理中…'); btn.disabled = true;
+  let d;
+  try {
+    const r = await fetch('api/cookies/disable-memory-all', {
+      method: 'POST', credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    d = await r.json().catch(() => ({}));
+    if (!r.ok) { flash(t('操作失败：') + t(d.error || r.status)); return; }
+  } finally {
+    btn.textContent = old; btn.disabled = false;
+  }
+  const results = d.results || [];
+  if (!results.length) { flash('Cookie 池是空的'); return; }
+  results.sort((a, b) => (a.ok === b.ok ? a.id - b.id : (a.ok ? 1 : -1)));
+  const rows = results.map(c => `
+    <tr>
+      <td class="nw">#${c.id} ${escapeHtml(c.label && c.label !== '#' + c.id ? c.label : '')}</td>
+      <td class="nw">${c.ok ? '<span class="badge ok">已关</span>' : '<span class="badge fail">失败</span>'}</td>
+      <td style="font-size:12px">${escapeHtml(t(c.detail || ''))}</td>
+    </tr>`).join('');
+  const summary = LANG === 'en'
+    ? `Processed ${d.total}: ${d.ok} succeeded / ${d.failed} failed.`
+    : `共处理 ${d.total} 个号：成功 ${d.ok} / 失败 ${d.failed}。`;
+  await buildModal({
+    title: '会话记忆关闭结果', desc: escapeHtml(summary), wide: true, submitText: '确定',
+    bodyHTML: `<div style="max-height:50vh;overflow:auto"><table><tbody>${rows}</tbody></table></div>`,
+    onSubmit: () => true,
+  });
+  await refreshPage();
+}
+
+// 单号关闭/开启会话记忆。
+async function setCookieAcctMemory(id, enabled, btn) {
+  const old = btn.textContent;
+  btn.textContent = '…'; btn.disabled = true;
+  try {
+    const r = await fetch('api/cookies/' + id + '/memory', {
+      method: 'POST', credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled: !!enabled }),
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) { flash(t('操作失败：') + t(d.error || r.status)); return; }
+    const via = d.proxy_name ? `，出口 ${d.proxy_name}` : '';
+    flash((d.ok ? '✓ #' + id + ' ' : '✗ #' + id + ' ') + (d.detail || '') + `${via}，${d.took_ms}ms`);
+    await refreshPage();
+  } finally {
+    btn.textContent = old; btn.disabled = false;
+  }
 }
 
 // 一键检测（#147）：对池里每个号（含停用的）抓一次 /app，不发对话、不耗额度。
@@ -3895,6 +3964,17 @@ const I18N_EN = {
   '保活失败': 'Keepalive failed',
   '检测中…': 'Checking…',
   '一键检测': 'Check all',
+  '一键关记忆': 'Disable memory all',
+  '关记忆': 'Mem off',
+  '记忆': 'Memory',
+  '已关': 'Off',
+  '已开': 'On',
+  '未知': 'Unknown',
+  '处理中…': 'Working…',
+  '一键关闭会话记忆': 'Disable chat memory for all',
+  '会话记忆关闭结果': 'Chat memory disable results',
+  '开始关闭': 'Start',
+  '操作失败：': 'Operation failed: ',
   '删除已失效': 'Delete dead',
   '对每个号抓一次 /app 看登录态，不发对话、不耗额度': 'Fetch /app once per account to see whether it is still signed in; sends no chat and uses no quota',
   '删除自动停用的号，和检测判为失效的号；删除前会列出来让你确认': 'Delete auto-disabled accounts and accounts a check found dead; they are listed for confirmation first',
