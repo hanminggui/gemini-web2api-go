@@ -3,6 +3,7 @@ package app
 import (
 	"encoding/json"
 	"errors"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -547,4 +548,76 @@ func proxyURLByID(id int64) string {
 		}
 	}
 	return ""
+}
+
+// proxyPortFromURL extracts the explicit numeric port (1..65535) from a proxy URL,
+// returning 0 when empty, malformed, or without an explicit port.
+func proxyPortFromURL(rawURL string) int {
+	rawURL = strings.TrimSpace(rawURL)
+	if rawURL == "" {
+		return 0
+	}
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return 0
+	}
+	return parsePreferredProxyPort(u.Port())
+}
+
+// proxyPortByID returns the explicit numeric port (1..65535) for proxyCache entry id,
+// or 0 if not found / no explicit port.
+func proxyPortByID(id int64) int {
+	if id <= 0 {
+		return 0
+	}
+	return proxyPortFromURL(proxyURLByID(id))
+}
+
+// proxyPortForSlot resolves the explicit port from the actual proxy URL first,
+// falling back to proxyCache lookup by proxyID when proxyURL is empty.
+func proxyPortForSlot(proxyID int64, proxyURL string) int {
+	if p := proxyPortFromURL(proxyURL); p > 0 {
+		return p
+	}
+	if proxyID > 0 {
+		return proxyPortByID(proxyID)
+	}
+	return 0
+}
+
+// proxySlotFull reports whether proxyID has reached any configured rate limit.
+func proxySlotFull(proxyID int64) bool {
+	u := slotUsage(proxyID)
+	return (u.LimitConc > 0 && u.Inflight >= u.LimitConc) ||
+		(u.LimitRPM > 0 && u.RPM >= u.LimitRPM) ||
+		(u.LimitRPH > 0 && u.RPH >= u.LimitRPH)
+}
+
+// usableProxyIDsForPort returns proxy IDs whose URL matches port and which are
+// currently enabled, outside circuit-breaker cooldown, and below rate limits.
+func usableProxyIDsForPort(port int) map[int64]bool {
+	if port <= 0 {
+		return nil
+	}
+	now := time.Now().Unix()
+	cooldown := rtCfg().ProxyCooldownMin
+	proxyMu.RLock()
+	var candidates []Proxy
+	for _, p := range proxyCache {
+		if proxyPortFromURL(p.URL) == port {
+			candidates = append(candidates, p)
+		}
+	}
+	proxyMu.RUnlock()
+	if len(candidates) == 0 {
+		return nil
+	}
+	out := map[int64]bool{}
+	for _, p := range candidates {
+		if !proxyUsable(p, now, cooldown) || proxySlotFull(p.ID) {
+			continue
+		}
+		out[p.ID] = true
+	}
+	return out
 }

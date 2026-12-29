@@ -120,6 +120,10 @@ type ModelConfig struct {
 	// with fallback to X-Session-ID), used for sticky account affinity and
 	// cross-tenant conversation isolation.
 	SessionFP string
+	// PreferredProxyPort is a soft new-session egress hint from
+	// X-GW2A-Preferred-Proxy-Port (1..65535). Never overrides an existing cid
+	// or sticky session account binding.
+	PreferredProxyPort int
 	// OnTelemetry receives non-secret routing/conversation telemetry before the
 	// first streaming delta so handlers can attach X-GW2A-* headers pre-flush.
 	OnTelemetry func(gw2aTelemetry)
@@ -390,6 +394,7 @@ type StreamResult struct {
 	UpstreamModel string
 	ProxyID       int64
 	ProxyName     string
+	ProxyPort     int
 	// 用了 cookie 池里的哪个账号，0 = 匿名。失败的请求也要带上——
 	// 排查"加了 cookie 就大面积失败"时，最需要知道的正是失败那条用的哪个号。
 	AccountID    int64
@@ -666,6 +671,7 @@ func streamGenerateOnce(prompt, latest string, mc ModelConfig, pending []pending
 		return &StreamResult{
 			AccountID: cookieID, AccountLabel: cookieLabel,
 			ProxyID: picked.ID, ProxyName: picked.Name,
+			ProxyPort: proxyPortForSlot(picked.ID, picked.URL),
 		}, err
 	}
 
@@ -1082,6 +1088,7 @@ func streamGenerateOnce(prompt, latest string, mc ModelConfig, pending []pending
 	if mc.OnTelemetry != nil {
 		mc.OnTelemetry(gw2aTelemetry{
 			Account:    telemetryAccountName(cookieID, cookieLabel),
+			ProxyPort:  proxyPortForSlot(picked.ID, picked.URL),
 			ConvAction: "stateless",
 			ConvID:     "",
 			ConvTurns:  0,
@@ -1240,6 +1247,7 @@ func streamGenerateOnce(prompt, latest string, mc ModelConfig, pending []pending
 			UpstreamModel:    extractUpstreamModel(string(raw)),
 			ProxyID:          picked.ID,
 			ProxyName:        picked.Name,
+			ProxyPort:        proxyPortForSlot(picked.ID, picked.URL),
 			AccountID:        cookieID,
 			AccountLabel:     telemetryAccountName(cookieID, cookieLabel),
 			ConvAction:       "stateless",

@@ -537,6 +537,7 @@ func prepareGemini(w http.ResponseWriter, r *http.Request, model string) (*gemin
 	}
 	sessionFP := sessionFingerprint(r)
 	modelCfg.SessionFP = sessionFP
+	modelCfg.PreferredProxyPort = extractPreferredProxyPort(r)
 	return &geminiCall{req: req, modelName: modelName, modelCfg: modelCfg, messages: messages,
 		tools: tools, toolChoice: toolChoice, images: images, prompt: prompt, latest: latest,
 		requestScope: conversationRequestScope(r, "", ""), sessionFP: sessionFP}, true

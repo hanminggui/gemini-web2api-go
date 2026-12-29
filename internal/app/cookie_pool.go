@@ -963,13 +963,24 @@ func strictBoundProxyBusy(a *CookieAccount) bool {
 	if !proxyUsable(*found, time.Now().Unix(), rtCfg().ProxyCooldownMin) {
 		return true
 	}
-	u := slotUsage(found.ID)
-	if (u.LimitConc > 0 && u.Inflight >= u.LimitConc) ||
-		(u.LimitRPM > 0 && u.RPM >= u.LimitRPM) ||
-		(u.LimitRPH > 0 && u.RPH >= u.LimitRPH) {
-		return true
+	return proxySlotFull(found.ID)
+}
+
+// pickCookieAccountByProxyPort selects a healthy (fail_count=0), enabled,
+// non-skipped account bound to a usable proxy on port, updating last_used_at
+// atomically under pickMu. Returns (nil, false) when none is available so callers
+// silently fall back to normal selection.
+func pickCookieAccountByProxyPort(port int, skip map[int64]bool) (*CookieAccount, bool) {
+	if port <= 0 {
+		return nil, false
 	}
-	return false
+	proxyIDs := usableProxyIDsForPort(port)
+	if len(proxyIDs) == 0 {
+		return nil, false
+	}
+	return pickCookieAccountWhere(skip, func(a *CookieAccount) bool {
+		return a.FailCount == 0 && a.ProxyID > 0 && proxyIDs[a.ProxyID]
+	})
 }
 
 // pickStickyCookieAccount selects a specific enabled, healthy, non-skipped,

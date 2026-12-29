@@ -407,10 +407,20 @@ func streamGenerateConv(prompt string, mc ModelConfig, conv *convState,
 		if conv.cookie == "" && !conv.isLogin {
 			c, err := getAnonSession(proxyURL)
 			if err != nil {
-				return &StreamResult{ProxyID: p.ID, ProxyName: p.Name}, fmt.Errorf("建匿名会话失败: %w", err)
+				return &StreamResult{ProxyID: p.ID, ProxyName: p.Name, ProxyPort: proxyPortForSlot(p.ID, proxyURL)}, fmt.Errorf("建匿名会话失败: %w", err)
 			}
 			conv.cookie = c
 		}
+	}
+	actualPort := proxyPortForSlot(p.ID, proxyURL)
+	if mc.OnTelemetry != nil {
+		mc.OnTelemetry(gw2aTelemetry{
+			Account:    telemetryAccountName(conv.accountID, conv.accountLabel),
+			ProxyPort:  actualPort,
+			ConvAction: conv.action,
+			ConvID:     conv.cid,
+			ConvTurns:  conv.turn + 1,
+		})
 	}
 
 	// 登录态每轮要带 at（XSRF）；匿名不要。
@@ -513,6 +523,7 @@ func streamGenerateConv(prompt string, mc ModelConfig, conv *convState,
 					conv.cid = cid
 					mc.OnTelemetry(gw2aTelemetry{
 						Account:    telemetryAccountName(conv.accountID, conv.accountLabel),
+						ProxyPort:  actualPort,
 						ConvAction: conv.action,
 						ConvID:     cid,
 						ConvTurns:  conv.turn + 1,
@@ -550,7 +561,7 @@ func streamGenerateConv(prompt string, mc ModelConfig, conv *convState,
 		// 降级：同一个号重试还是降级，直接交给上层（见 gemini.go 同一处）。
 		var mde *ModelDowngradedError
 		if errors.As(err, &mde) {
-			return &StreamResult{ProxyID: p.ID, ProxyName: p.Name, AccountID: conv.accountID,
+			return &StreamResult{ProxyID: p.ID, ProxyName: p.Name, ProxyPort: actualPort, AccountID: conv.accountID,
 				UpstreamModel: mde.Reported, TotalMs: time.Since(t0).Milliseconds(),
 				Emitted: tracker.emitted, EmittedReasoning: rtracker.emitted}, err
 		}
@@ -623,6 +634,7 @@ func streamGenerateConv(prompt string, mc ModelConfig, conv *convState,
 			UpstreamModel:    extractUpstreamModel(string(raw)),
 			ProxyID:          p.ID,
 			ProxyName:        p.Name,
+			ProxyPort:        actualPort,
 			AccountID:        conv.accountID,
 			AccountLabel:     telemetryAccountName(conv.accountID, conv.accountLabel),
 			ConvCID:          conv.cid,
@@ -634,7 +646,7 @@ func streamGenerateConv(prompt string, mc ModelConfig, conv *convState,
 		fetchUnrequestedMedia(mc, result, conv.cookie, conv.sapisid, xsrf, proxyURL, conv.authuser)
 		return result, nil
 	}
-	return &StreamResult{ProxyID: p.ID, ProxyName: p.Name, AccountID: conv.accountID}, lastErr
+	return &StreamResult{ProxyID: p.ID, ProxyName: p.Name, ProxyPort: actualPort, AccountID: conv.accountID}, lastErr
 }
 
 // runFreshConvAttempt starts a fresh upstream conversation with account selection
@@ -681,11 +693,13 @@ func runFreshConvAttempt(prompt string, mc ModelConfig, preferAccountID int64, c
 				conv.accountLabel = accountDisplayName(a)
 				conv.authuser = a.AuthUser
 				conv.proxyID = a.ProxyID
+				conv.proxyURL = proxyURLByID(a.ProxyID)
 			}
 		}
 		if mc.OnTelemetry != nil {
 			mc.OnTelemetry(gw2aTelemetry{
 				Account:    telemetryAccountName(conv.accountID, conv.accountLabel),
+				ProxyPort:  proxyPortForSlot(conv.proxyID, conv.proxyURL),
 				ConvAction: convAction,
 				ConvID:     conv.cid,
 				ConvTurns:  1,
@@ -774,6 +788,7 @@ func callGeminiConv(messages []map[string]interface{}, mc ModelConfig,
 		if mc.OnTelemetry != nil {
 			mc.OnTelemetry(gw2aTelemetry{
 				Account:    telemetryAccountName(conv.accountID, conv.accountLabel),
+				ProxyPort:  proxyPortForSlot(conv.proxyID, conv.proxyURL),
 				ConvAction: convAction,
 				ConvID:     conv.cid,
 				ConvTurns:  conv.turn + 1,
@@ -897,11 +912,18 @@ func callGeminiConv(messages []map[string]interface{}, mc ModelConfig,
 		if res.ConvCID == "" {
 			res.ConvCID = conv.cid
 		}
+		if res.ProxyID == 0 {
+			res.ProxyID = conv.proxyID
+		}
+		if res.ProxyPort == 0 {
+			res.ProxyPort = proxyPortForSlot(res.ProxyID, conv.proxyURL)
+		}
 		res.ConvAction = convAction
 		res.ConvTurns = conv.turn
 		if mc.OnTelemetry != nil {
 			mc.OnTelemetry(gw2aTelemetry{
 				Account:    res.AccountLabel,
+				ProxyPort:  res.ProxyPort,
 				ConvAction: res.ConvAction,
 				ConvID:     res.ConvCID,
 				ConvTurns:  res.ConvTurns,

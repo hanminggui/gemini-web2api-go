@@ -137,6 +137,10 @@ func pickAccountForModelPrefer(mc ModelConfig, exclude map[int64]bool, preferAcc
 			if a, ok := pickStickyCookieAccount(pref, skip); ok {
 				return a, skip, nil
 			}
+		} else if mc.PreferredProxyPort > 0 {
+			if a, ok := pickCookieAccountByProxyPort(mc.PreferredProxyPort, skip); ok {
+				return a, skip, nil
+			}
 		}
 	}
 	if rtCfg().StrictProxyBinding {

@@ -335,6 +335,7 @@ func handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	modelCfg = withThinking(modelName, modelCfg, effortThinking(getStr(req, "reasoning_effort")))
 	sessionFP := sessionFingerprint(r)
 	modelCfg.SessionFP = sessionFP
+	modelCfg.PreferredProxyPort = extractPreferredProxyPort(r)
 
 	messagesRaw, _ := req["messages"].([]interface{})
 	var messages []map[string]interface{}
@@ -599,6 +600,7 @@ func handleResponses(w http.ResponseWriter, r *http.Request) {
 	}
 	sessionFP := sessionFingerprint(r)
 	modelCfg.SessionFP = sessionFP
+	modelCfg.PreferredProxyPort = extractPreferredProxyPort(r)
 
 	messages := responsesToMessages(req)
 
