@@ -425,6 +425,53 @@ func imageFullResURL(u string) string {
 	return u + "=s0"
 }
 
+type errPollHistoryXSRF struct{ status int }
+
+func (e *errPollHistoryXSRF) Error() string {
+	return fmt.Sprintf("hNvQHb XSRF expired (HTTP %d)", e.status)
+}
+
+var refreshPollXSRFFn = func(cookie string, authuser int, proxyURL string) (string, error) {
+	invalidateXSRF(cookie)
+	return getXSRF(cookie, authuser, proxyURL)
+}
+
+func isBenignVideoAck(reply string) bool {
+	l := strings.ToLower(reply)
+	for _, s := range []string{
+		"generating your video",
+		"creating your video",
+		"making your video",
+		"working on your video",
+		"your video is ready",
+		"generated_video_content/",
+		"正在生成",
+		"视频已准备",
+	} {
+		if strings.Contains(l, s) {
+			return true
+		}
+	}
+	return false
+}
+
+func isVideoTerminalFailure(reply string) bool {
+	l := strings.ToLower(reply)
+	for _, s := range []string{
+		"can't generate that video",
+		"cannot generate that video",
+		"couldn't generate that video",
+		"unable to generate that video",
+		"unable to create that video",
+		"failed to generate",
+	} {
+		if strings.Contains(l, s) {
+			return true
+		}
+	}
+	return false
+}
+
 // fetchDownloadArtifacts 取回音乐/视频：轮询 hNvQHb 等到 response_data 下载链，再下。
 // gg-dl（lh3）和 temp_data 那两种链是预览用的，只有 response_data 那条能下到真字节。
 func fetchDownloadArtifacts(cid, rid, cookie, sapisid, xsrf, proxyURL, defaultMime string, tool int,
@@ -434,55 +481,93 @@ func fetchDownloadArtifacts(cid, rid, cookie, sapisid, xsrf, proxyURL, defaultMi
 	}
 	var dlURLs []string
 	rcid := ""
+	xsrfRefreshes := 0
+	pollErrs := 0
+	var lastPollErr error
+	lastErrLogged := ""
+	turnMatched := false
+	lastHasVG := false
+	lastReply := ""
+	lastDLCount := 0
 	for i := 0; i < maxPolls; i++ {
-		if body, err := pollHistoryRaw(cid, cookie, sapisid, xsrf, proxyURL, authuser); err == nil {
-			if rid != "" && tool == toolVideo {
-				// Only this request's turn; skip polls where it hasn't shown up yet.
-				// Video only: the turn layout was verified on video histories, music wasn't.
-				scoped, ok := historyTurn(body, rid)
-				if !ok {
-					time.Sleep(interval)
+		body, err := pollHistoryFn(cid, cookie, sapisid, xsrf, proxyURL, authuser)
+		if err != nil {
+			var xerr *errPollHistoryXSRF
+			if errors.As(err, &xerr) && cookie != "" && xsrfRefreshes < 2 {
+				xsrfRefreshes++
+				if newTok, rerr := refreshPollXSRFFn(cookie, authuser, proxyURL); rerr == nil && newTok != "" {
+					xsrf = newTok
+					logf("[media] hNvQHb XSRF 已刷新，立即重试 (poll=%d)", i)
+					i--
 					continue
 				}
-				body = scoped
 			}
-			if m := rcidInTurnRe.FindString(body); m != "" {
-				rcid = m
+			pollErrs++
+			lastPollErr = err
+			if err.Error() != lastErrLogged {
+				logf("[media] hNvQHb poll=%d err=%v", i, err)
+				lastErrLogged = err.Error()
 			}
-			// Text-only refusal: Gemini answered (reply present) but never started the
-			// video tool, e.g. "I'm having a hard time fulfilling your request." Nothing
-			// will ever be generated, so fail now with Gemini's own words.
-			if tool == toolVideo {
-				if reply, ok := turnReplyText(body); ok && !strings.Contains(body, "video_generation") {
-					return nil, rcid, fmt.Errorf("%s: Gemini declined to make this video: %q (rephrase the prompt; real-artist styles, copyrighted lyrics and violent wording are common triggers)", errVideoRefused, truncate(reply, 200))
+			time.Sleep(interval)
+			continue
+		}
+		if rid != "" && tool == toolVideo {
+			// Only this request's turn; skip polls where it hasn't shown up yet.
+			// Video only: the turn layout was verified on video histories, music wasn't.
+			scoped, ok := historyTurn(body, rid)
+			if !ok {
+				time.Sleep(interval)
+				continue
+			}
+			turnMatched = true
+			body = scoped
+		} else {
+			turnMatched = true
+		}
+		if m := rcidInTurnRe.FindString(body); m != "" {
+			rcid = m
+		}
+		// Check download URLs first: a completed video must never be rejected even if
+		// the upstream turn omits the "video_generation" marker.
+		rawDL := collectDownloadURLs(body)
+		lastDLCount = len(rawDL)
+		if picked := pickResponseDataURLs(rawDL); len(picked) > 0 {
+			dlURLs = picked
+			break
+		}
+		reply, hasReply := turnReplyText(body)
+		hasVG := strings.Contains(body, "video_generation")
+		lastHasVG = hasVG
+		if hasReply {
+			lastReply = reply
+		}
+		// Daily video quota exhausted on this account: check before text refusal in
+		// case a quota refusal ever omits the video_generation marker.
+		if strings.Contains(body, "out of video generation quota") || strings.Contains(body, "as soon as your limit resets") {
+			// 重置时间就在这一轮里（classifyVideoTurns 的 ResetAt），不用另读历史。
+			var reset int64
+			for _, ev := range classifyVideoTurns(body) {
+				if ev.Kind == "quota_refused" && ev.ResetAt > reset {
+					reset = ev.ResetAt
 				}
 			}
-			if picked := pickResponseDataURLs(collectDownloadURLs(body)); len(picked) > 0 {
-				dlURLs = picked
-				break
-			}
-			// 视频被内容政策拒时 hNvQHb 里是「I can't generate that video」，别干等到超时。
-			if strings.Contains(body, "can't generate that video") {
-				return nil, rcid, fmt.Errorf("视频被内容政策拒绝（换个 prompt 再试）")
-			}
-			// Daily video quota exhausted on this account: the reply is "I can create more
-			// videos as soon as your limit resets" with an internal "out of video generation
-			// quota" status. Nothing will ever arrive, so fail fast instead of polling ~6 min.
-			// Nothing was consumed; the caller can resubmit (LRU picks another account).
-			if strings.Contains(body, "out of video generation quota") || strings.Contains(body, "as soon as your limit resets") {
-				// 重置时间就在这一轮里（classifyVideoTurns 的 ResetAt），不用另读历史。
-				var reset int64
-				for _, ev := range classifyVideoTurns(body) {
-					if ev.Kind == "quota_refused" && ev.ResetAt > reset {
-						reset = ev.ResetAt
-					}
-				}
-				return nil, rcid, &videoQuotaError{ResetAt: reset}
-			}
+			return nil, rcid, &videoQuotaError{ResetAt: reset}
+		}
+		// 视频被内容政策拒或明确生成失败时别干等到超时。
+		if strings.Contains(body, "can't generate that video") || (hasReply && isVideoTerminalFailure(reply)) {
+			return nil, rcid, fmt.Errorf("视频被内容政策拒绝（换个 prompt 再试）")
+		}
+		// Text-only refusal: Gemini answered (reply present) but never started the
+		// video tool, e.g. "I'm having a hard time fulfilling your request." Skip
+		// benign in-progress/ready acks so polling never aborts prematurely.
+		if tool == toolVideo && hasReply && !hasVG && !isBenignVideoAck(reply) {
+			return nil, rcid, fmt.Errorf("%s: Gemini declined to make this video: %q (rephrase the prompt; real-artist styles, copyrighted lyrics and violent wording are common triggers)", errVideoRefused, truncate(reply, 200))
 		}
 		time.Sleep(interval)
 	}
 	if len(dlURLs) == 0 {
+		logf("[media] hNvQHb 轮询耗尽 tool=%d cid=%s rid=%s polls=%d pollErrs=%d lastErr=%v matched=%v hasVG=%v dlURLs=%d reply=%q",
+			tool, cid, rid, maxPolls, pollErrs, lastPollErr, turnMatched, lastHasVG, lastDLCount, truncate(lastReply, 120))
 		return nil, rcid, fmt.Errorf("hNvQHb 里没等到可下载的产物链接（response_data）")
 	}
 	var arts []MediaArtifact
@@ -495,7 +580,7 @@ func fetchDownloadArtifacts(cid, rid, cookie, sapisid, xsrf, proxyURL, defaultMi
 			}
 			u += sep + "filename=artifact&opi=" + downloadOPI
 		}
-		mime, data, err := downloadBytes(u, cookie, proxyURL, defaultMime, authuser)
+		mime, data, err := downloadBytesFn(u, cookie, proxyURL, defaultMime, authuser)
 		if err != nil {
 			return arts, rcid, err
 		}
@@ -614,6 +699,9 @@ func pollHistoryRaw(cid, cookie, sapisid, xsrf, proxyURL string, authuser int) (
 	status, _, body, err := uploadPost(endpoint, headers, []byte(form.Encode()), proxyURL)
 	if err != nil {
 		return "", err
+	}
+	if (status == 400 || status == 200) && isXSRFError(string(body)) {
+		return "", &errPollHistoryXSRF{status: status}
 	}
 	if status != 200 {
 		return "", fmt.Errorf("hNvQHb HTTP %d", status)

@@ -55,3 +55,29 @@ func TestTemporaryChatForSkipsHistoryTools(t *testing.T) {
 		t.Error("temporary_chat 关着时不该走临时对话")
 	}
 }
+
+// 开启 image_upscale 时，gemini-image 同样依赖持久化会话：临时对话下 c8o8Fe 会返回
+// BardErrorInfo 1003 并静默退回低清 =s0 预览图。
+func TestTemporaryChatForSkipsImageWhenUpscaleEnabled(t *testing.T) {
+	old := rtCfg()
+	defer func() { rtMu.Lock(); rtVal = old; rtMu.Unlock() }()
+
+	rtMu.Lock()
+	rtVal.TemporaryChat = true
+	rtVal.MultiTurn = false
+	rtVal.ImageUpscale = false
+	rtMu.Unlock()
+	if !temporaryChatFor(Models["gemini-image"]) {
+		t.Fatal("image_upscale=false 时 gemini-image 仍应走临时对话")
+	}
+
+	rtMu.Lock()
+	rtVal.ImageUpscale = true
+	rtMu.Unlock()
+	if temporaryChatFor(Models["gemini-image"]) {
+		t.Fatal("image_upscale=true 时 gemini-image 不该走临时对话（c8o8Fe 需要持久化会话）")
+	}
+	if !temporaryChatFor(ModelConfig{}) {
+		t.Fatal("image_upscale=true 不应影响纯文本模型走临时对话")
+	}
+}

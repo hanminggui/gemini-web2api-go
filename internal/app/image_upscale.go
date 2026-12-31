@@ -184,7 +184,11 @@ func requestUpscale(params, cid, cookie, sapisid, xsrf, proxyURL string, authuse
 			strings.Contains(s, "lh3.googleusercontent.com/gg/")
 	})
 	if len(urls) == 0 {
-		return "", fmt.Errorf("c8o8Fe 响应里没有下载链: %s", truncate(string(body), 160))
+		preview := strings.Join(strings.Fields(string(body)), " ")
+		if m := bardErrorCodeRe.FindStringSubmatch(string(body)); len(m) >= 2 {
+			return "", fmt.Errorf("c8o8Fe 响应里没有下载链 (BardErrorInfo %s): %s", m[1], truncate(preview, 160))
+		}
+		return "", fmt.Errorf("c8o8Fe 响应里没有下载链: %s", truncate(preview, 160))
 	}
 	return urls[0], nil
 }

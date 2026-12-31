@@ -312,13 +312,16 @@ func temporaryChatEligible() bool {
 	return rtCfg().TemporaryChat && !rtCfg().MultiTurn
 }
 
-// temporaryChatFor 在 temporaryChatEligible 之上再排除视频和音乐：这两种的产物下载链只在
-// hNvQHb 会话历史里，而临时对话的会话 hNvQHb 只回一个空壳（2026-12-03 Ultra 号，#102：
-// 视频开临时对话 3/3 取回失败、hNvQHb 约 266 字节无下载链，只去掉 inner[45] 那次取回 MP4；
-// 音乐同样失败）。生图不受影响，链接在生成响应里。不留会话改由取回后的自动删会话兜底。
-// 动图（gemini-gif）走的是视频那条链路，成品也只在 hNvQHb 里，一样排除。
+// temporaryChatFor 在 temporaryChatEligible 之上再排除视频、音乐、动图以及开启放大时的生图：
+// 视频/音乐/动图的产物下载链只在 hNvQHb 会话历史里，临时对话 hNvQHb 只回空壳（#102）；
+// 开启 image_upscale 时 c8o8Fe（DownloadGeneratedImage）同样依赖持久化会话，临时对话会回
+// BardErrorInfo 1003 并退回低清 =s0 预览图。这几种照常留会话，取回产物后由自动删会话（GzXR5e）兜底。
 func temporaryChatFor(mc ModelConfig) bool {
-	return temporaryChatEligible() && mc.Tool != toolVideo && mc.Tool != toolMusic && mc.ToolOption != toolOptionGIF
+	return temporaryChatEligible() &&
+		mc.Tool != toolVideo &&
+		mc.Tool != toolMusic &&
+		mc.ToolOption != toolOptionGIF &&
+		!(mc.Tool == toolImage && rtCfg().ImageUpscale)
 }
 
 // toolOptionGIF 是生图工具（14）的「GIF」格式选项（otAQ7b 选项组 247：65=图片、64=GIF）。
@@ -1045,7 +1048,8 @@ func streamGenerateOnce(prompt, latest string, mc ModelConfig, pending []pending
 	// 最后一次拿到的 HTTP 状态码，0 表示网络层就失败了没拿到响应。
 	// cookie 健康度只认 401/403，别的状态不算 cookie 的错，见 markCookieByStatus。
 	lastStatus := 0
-	xsrfRetried := false // XSRF 自愈只做一次，避免死循环
+	xsrfRetried := false     // XSRF 自愈只做一次，避免死循环
+	videoFailRetried := false // 视频遇到 inner[31] 瞬时失败回复时额外重试 1 次（即使 retry_attempts=1）
 	t0 := time.Now()
 
 	tracker := &deltaTracker{}
@@ -1225,6 +1229,13 @@ func streamGenerateOnce(prompt, latest string, mc ModelConfig, pending []pending
 			lastErr = errUpstreamFailureReply
 			if tracker.emitted != "" || rtracker.emitted != "" {
 				break
+			}
+			if mc.Tool == toolVideo && !videoFailRetried {
+				videoFailRetried = true
+				logf("[video] 上游返回瞬时失败回复 (inner[31])，重试 1 次")
+				time.Sleep(time.Duration(rtCfg().RetryDelaySec) * time.Second)
+				attempt--
+				continue
 			}
 			if attempt < rtCfg().RetryAttempts-1 {
 				logf("retry %d/%d: %v", attempt+1, rtCfg().RetryAttempts, lastErr)
