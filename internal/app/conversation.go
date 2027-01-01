@@ -505,6 +505,7 @@ func streamGenerateConv(prompt string, mc ModelConfig, conv *convState,
 
 	tracker := &deltaTracker{}
 	rtracker := &deltaTracker{}
+	immState := newImmersiveState()
 	strictCheck := strictLineCheck(mc, func() int64 { return conv.accountID })
 	var lineCB func(string) error
 	if onDelta != nil || onReasoning != nil || strictCheck != nil || mc.OnTelemetry != nil {
@@ -540,7 +541,8 @@ func streamGenerateConv(prompt string, mc ModelConfig, conv *convState,
 			if onDelta == nil {
 				return nil
 			}
-			for _, t := range renderedTextsInLine(line, false) {
+			immState.IngestLine(line)
+			for _, t := range renderedTextsInLineWithState(line, false, immState) {
 				if d := tracker.Push(t); d != "" {
 					onDelta(d)
 				}
@@ -552,6 +554,7 @@ func streamGenerateConv(prompt string, mc ModelConfig, conv *convState,
 	t0 := time.Now()
 	var lastErr error
 	for attempt := 0; attempt < rtCfg().RetryAttempts; attempt++ {
+		immState.Reset()
 		statusCode, raw, ttfb, setCookie, err := doGeminiRequest(endpoint, body, geminiHeaders, proxyURL, lineCB)
 		if len(setCookie) > 0 && conv.cookie != "" {
 			if merged := mergeSetCookie(conv.cookie, setCookie); merged != conv.cookie {

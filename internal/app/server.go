@@ -210,8 +210,13 @@ func callGemini(prompt, latest string, mc ModelConfig, tools []map[string]interf
 		if doc == "" {
 			return "", nil, res, fmt.Errorf("canvas generation failed: no HTML document in response (raw %d bytes)", len(res.Raw))
 		}
-		if text != "" && !strings.Contains(doc, text) {
-			return text + "\n\n" + doc, nil, res, nil // preamble + 文档
+		if text != "" {
+			if strings.Contains(text, doc) {
+				return text, nil, res, nil
+			}
+			if !strings.Contains(doc, text) {
+				return text + "\n\n" + doc, nil, res, nil // preamble + 文档
+			}
 		}
 		return doc, nil, res, nil
 	}

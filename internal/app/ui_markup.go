@@ -616,9 +616,17 @@ func dedent(lines []string) string {
 	return strings.Join(out, "\n")
 }
 
-// renderedTextsInLine 是 textsInLine 加组件渲染、去生图占位链。视频、网页图片的数据只在正文里有
-// 对应标签时才去解析。
+// renderedTextsInLine 是 textsInLine 加组件渲染、去生图占位链、替换 Canvas/immersive 占位链。
+// 视频、网页图片的数据只在正文里有对应标签时才去解析。
 func renderedTextsInLine(line string, final bool) []string {
+	imm := newImmersiveState()
+	imm.IngestLine(line)
+	return renderedTextsInLineWithState(line, final, imm)
+}
+
+// renderedTextsInLineWithState 同 renderedTextsInLine，但共享跨帧累积的 immersiveState，
+// 避免流式场景下 chip 占位链与 inner[4][0][30] 分帧到达、或尾帧省略 inner[4][0][30] 时丢失产物。
+func renderedTextsInLineWithState(line string, final bool, imm *immersiveState) []string {
 	ts := textsInLine(line)
 	var data uiFrameData
 	for i, t := range ts {
@@ -628,7 +636,10 @@ func renderedTextsInLine(line string, final bool) []string {
 		if data.images == nil && strings.Contains(t, "<Image") {
 			data.images = imagesInLine(line)
 		}
-		ts[i] = stripImagePlaceholders(renderUIMarkup(t, data, final), final)
+		t = renderUIMarkup(t, data, final)
+		t = stripImagePlaceholders(t, final)
+		t = replaceImmersiveChips(t, imm, final)
+		ts[i] = t
 	}
 	return ts
 }

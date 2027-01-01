@@ -1054,6 +1054,7 @@ func streamGenerateOnce(prompt, latest string, mc ModelConfig, pending []pending
 
 	tracker := &deltaTracker{}
 	rtracker := &deltaTracker{}
+	immState := newImmersiveState()
 	strictCheck := strictLineCheck(mc, func() int64 { return cookieID })
 	var lineCB func(string) error
 	if onDelta != nil || onReasoning != nil || strictCheck != nil {
@@ -1078,7 +1079,8 @@ func streamGenerateOnce(prompt, latest string, mc ModelConfig, pending []pending
 			if onDelta == nil {
 				return nil
 			}
-			for _, t := range renderedTextsInLine(line, false) {
+			immState.IngestLine(line)
+			for _, t := range renderedTextsInLineWithState(line, false, immState) {
 				if d := tracker.Push(t); d != "" {
 					onDelta(d)
 				}
@@ -1107,6 +1109,7 @@ func streamGenerateOnce(prompt, latest string, mc ModelConfig, pending []pending
 		Cookie: cookieStr, SAPISID: sapisid, AuthUser: authUser,
 	}
 	for attempt := 0; attempt < rtCfg().RetryAttempts; attempt++ {
+		immState.Reset()
 		var statusCode int
 		var raw []byte
 		var ttfb int64
@@ -1800,7 +1803,7 @@ func gifBlockedByTempChat(tool int, tempChatHolds bool, raw string) error {
 // 判断的是链路成没成功，不是内容合不合用。
 func hasContentFrame(raw string) bool {
 	for _, line := range strings.Split(raw, "\n") {
-		if len(textsInLine(line)) > 0 || reasoningInLine(line) != "" {
+		if len(textsInLine(line)) > 0 || reasoningInLine(line) != "" || lineHasImmersiveArtifact(line) {
 			return true
 		}
 	}
@@ -1808,25 +1811,31 @@ func hasContentFrame(raw string) bool {
 }
 
 // extractResponseText parses StreamGenerate's wrb.fr stream and returns the
-// last non-empty text chunk (matches Python extract_response_text behavior).
+// last non-empty text chunk (matches Python extract_response_text behavior),
+// replacing Canvas / immersive_entry_chip placeholders with their extracted
+// Markdown code blocks.
 func extractResponseText(raw string) string {
-	var texts []string
-	for _, line := range strings.Split(raw, "\n") {
-		texts = append(texts, renderedTextsInLine(line, true)...)
+	lines := strings.Split(raw, "\n")
+	imm := newImmersiveState()
+	for _, line := range lines {
+		imm.IngestLine(line)
 	}
-	for i := len(texts) - 1; i >= 0; i-- {
-		if strings.TrimSpace(texts[i]) != "" {
-			cleaned := cleanGeminiText(texts[i])
-			if cleaned == "" {
-				// 整条回复都是代码执行产物（问数学/算式时模型直接跑代码），清洗后被剥空。
-				// 别返回空——那样 callGemini 会当"无内容帧"报 502，用户看到的是调用失败。
-				// 回退：只把 ?code_reference/stdout 标记去掉、保留代码和结果，当普通代码块给。
-				cleaned = strings.TrimSpace(codeMarkerRe.ReplaceAllString(texts[i], "```$1"))
+	for i := len(lines) - 1; i >= 0; i-- {
+		ts := renderedTextsInLineWithState(lines[i], true, imm)
+		for j := len(ts) - 1; j >= 0; j-- {
+			if strings.TrimSpace(ts[j]) != "" {
+				cleaned := cleanGeminiText(ts[j])
+				if cleaned == "" {
+					// 整条回复都是代码执行产物（问数学/算式时模型直接跑代码），清洗后被剥空。
+					// 别返回空——那样 callGemini 会当"无内容帧"报 502，用户看到的是调用失败。
+					// 回退：只把 ?code_reference/stdout 标记去掉、保留代码和结果，当普通代码块给。
+					cleaned = strings.TrimSpace(codeMarkerRe.ReplaceAllString(ts[j], "```$1"))
+				}
+				return appendUnreferencedImmersive(cleaned, imm)
 			}
-			return cleaned
 		}
 	}
-	return ""
+	return appendUnreferencedImmersive("", imm)
 }
 
 var codeArtifactRe = regexp.MustCompile("(?s)```(?:python|javascript|text)\\?code_(?:reference|stdout)&code_event_index=\\d+\\n.*?```\\n?")

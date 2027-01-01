@@ -31,6 +31,9 @@ const (
 // （inner[4][0][30]… 那条）里有个形如 "```html\n<!DOCTYPE html>…```" 的字符串。
 // 流式时同一份文档在多帧里累积重发，取所有帧里含 DOCTYPE 的**最长**字符串 = 最终完整版。
 func extractCanvasDoc(raw string) string {
+	if doc := extractBestImmersiveDoc(raw); doc != "" {
+		return doc
+	}
 	best := ""
 	var walk func(interface{})
 	walk = func(o interface{}) {
